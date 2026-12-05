@@ -23,6 +23,9 @@ spec_for() {
     ats-discover)   SPEC='at:06:07,10:07,14:07,18:07,22:07'; SCRIPT=ats-discover.ps1; ARGS='';       LIMIT=900 ;;
     weekly-analytics) SPEC='at:06:43';           SCRIPT=weekly-analytics.ps1; ARGS='-OnlyOn Monday'; LIMIT=900 ;;
     ghost-sweep)    SPEC='at:07:21';             SCRIPT=ghost-sweep.ps1;    ARGS='';                LIMIT=900 ;;
+    mail-scan)      SPEC='at:07:07';             SCRIPT=mail-scan.ps1;      ARGS='';                LIMIT=900 ;;
+    browser-up)     SPEC='at:07:02';             SCRIPT=start-browser.ps1;  ARGS='';                LIMIT=900 ;;
+    watchdog)       SPEC='hourly:03:0-23';        SCRIPT=watchdog.ps1;       ARGS='';                LIMIT=900 ;;
     *) return 1 ;;
   esac
 }
@@ -100,10 +103,10 @@ parse_args() {
       *) die "unknown argument: $1 (use --lane <name> | --job <name> [--plan-only] [--enable])" ;;
     esac
   done
-  [ -n "$NAME" ] || die 'give --lane <discover|score|tailor|apply-run|verify|followup|interview-prep> or --job <blockers|gates-check|standing-loops|disk-sentinel|submit-ready|ats-discover|weekly-analytics|ghost-sweep>'
+  [ -n "$NAME" ] || die 'give --lane <discover|score|tailor|apply-run|verify|followup|interview-prep> or --job <blockers|gates-check|standing-loops|disk-sentinel|submit-ready|ats-discover|weekly-analytics|ghost-sweep|mail-scan|browser-up|watchdog>'
   spec_for "$NAME" || die "unknown name: $NAME"
   case "$KIND:$NAME" in
-    lane:blockers|lane:gates-check|lane:standing-loops|lane:disk-sentinel|lane:submit-ready|lane:ats-discover|lane:weekly-analytics|lane:ghost-sweep) die "$NAME is a job: use --job" ;;
+    lane:blockers|lane:gates-check|lane:standing-loops|lane:disk-sentinel|lane:submit-ready|lane:ats-discover|lane:weekly-analytics|lane:ghost-sweep|lane:mail-scan|lane:browser-up|lane:watchdog) die "$NAME is a job: use --job" ;;
     job:discover|job:score|job:tailor|job:apply-run|job:verify|job:followup|job:interview-prep) die "$NAME is a lane: use --lane" ;;
   esac
   ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)

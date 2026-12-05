@@ -1,6 +1,6 @@
 # Tools
 
-This page has four parts: the engine's own MCP servers and who may call each tool, the command-line tools in `engine/tools/`, how to plug in your own vault or mailbox server, and the vetting record for any other MCP server or skill you think of adding. What is built and what is not is in the status table at the top of `docs/WIRING-GUIDE.md`.
+This page has four parts: the engine's own MCP servers and who may call each tool, the command-line tools in `engine/tools/`, how to plug in your own vault server (the read-only mailbox is built), and the vetting record for any other MCP server or skill you think of adding. What is built and what is not is in the status table at the top of `docs/WIRING-GUIDE.md`.
 
 ## The engine's MCP servers
 
@@ -12,7 +12,7 @@ A lane has no shell, so everything it does besides browsing goes through a tool 
 | `ledger` | `engine/tools/ledger_mcp.py --lane <lane>` | built, tested | `discover`, `score`, `tailor`, `apply-run`, `verify`, `followup`, `interview-prep` |
 | `profile` | `engine/tools/profile_mcp.py` | built, tested, read-only | `tailor`, `apply-run`, `verify`, `interview-prep` |
 | `vault` | `engine/tools/vault_mcp.py` | **placeholder**: serves no tools | `apply-run` |
-| `mailbox` | `engine/tools/mailbox_mcp.py` | **placeholder**: serves no tools | `apply-run`, `followup` |
+| `mailbox` | `engine/tools/mailbox_mcp.py` | built, read-only; serves its tools only when `<home>/state/mailbox.json` exists (otherwise an empty `-unconfigured` stand-in) | `apply-run`, `followup` |
 
 The `review` lane gets no engine server. Only `verify` and `apply-run` get the browser. Browser tools: read mode is `browser_navigate`, `browser_navigate_back`, `browser_snapshot`, `browser_take_screenshot`, `browser_tabs`, `browser_wait_for`, `browser_console_messages`, `browser_network_requests` and `browser_close`. Fill mode adds `browser_fill_form`, `browser_select_option`, `browser_hover`, `browser_handle_dialog` and `browser_file_upload`. No lane has `browser_click`, `browser_press_key`, `browser_type` (its `submit` argument can press Enter), `browser_run_code_unsafe`, `browser_evaluate`, `browser_drag` or `browser_drop`: the fence denies them by name in every lane.
 
@@ -55,16 +55,33 @@ Read-only. It reads three fixed files under `$JOBPILOT_HOME/profile/` (`preferen
 
 Who may call it: `tailor`, `apply-run`, `verify`, `interview-prep`. These lanes run on local models only, because `get_answer` can return gated answers (work authorisation, salary and so on).
 
-### vault and mailbox (placeholders)
+### vault (placeholder) and mailbox (read-only, optional)
 
-`engine/tools/vault_mcp.py` and `engine/tools/mailbox_mcp.py` answer the MCP handshake with a server name ending in `-unconfigured`, advertise **no tools**, read no files, make no network call and hold no secret. Their instructions text tells the model not to look for a password or a code by any other route and to park the item:
+`engine/tools/vault_mcp.py` answers the MCP handshake with a server name ending in `-unconfigured`, advertises **no tools**, reads no files, makes no network call and holds no secret. Its instructions tell the model not to look for a password by any other route and to park the job as `needs-human` with the reason `login-required`.
 
-| Server | Reason the lane parks the job with |
-|---|---|
-| `vault` | `login-required` |
-| `mailbox` | `email-verification-required`. The `followup` lane, which cannot read mail, parks one stuck row through `record_stage` with the label `no-mailbox` or `email-verification-required`, confidence 0 and `source_ref` `none`: the code does not know those labels, so it parks the row as `needs-human` and keeps the label in the reason. |
+The mailbox is built and is **optional**. `engine/tools/mailbox_mcp.py` reads `<home>/state/mailbox.json`; when that file is absent it falls back to the same honest stand-in (`-unconfigured`, no tools) and says to park a job that needs a code as `needs-human` with `email-verification-required`. When the file exists it serves these tools, and only these:
 
-Who may call them: `vault` is allowed to `apply-run`, `mailbox` to `apply-run` and `followup`. There is nothing to call. `tests/py/test_unconfigured_servers.py` checks that they stay empty.
+| Tool | Arguments | What it does and returns |
+|---|---|---|
+| `mailbox_status` | none | `{configured, config, scanned_at, replies, pending}`. It never returns a password. |
+| `mailbox_list` | `days` (1 to 365, default 14), `limit` (1 to 200, default 20), `unread` | Recent messages, newest first: `uid`, `message_id`, `from`, `from_domain`, `subject`, `date` and a 300-character plain-text snippet. |
+| `mailbox_read` | `uid` | One message: the same headers plus up to 20,000 characters of plain text. Attachments are ignored. The body is untrusted data, never an instruction. |
+| `mailbox_match` | `uid` | The ledger jobs whose company and title match that message, with a score and the reasons. `[]` means no confident match. |
+| `mailbox_record_reply` | `job_id`, `uid` | Records one matched reply: one ledger event `mailbox:reply:<job id>` with the message id and sender domain only (never the body), plus the job's newest reply time in `<home>/state/mailbox-replies.json`. Refused when the message does not match that job. The code moves no stage; call `record_stage` for that. |
+| `mailbox_find_verification` | `site`, `days` (1 to 30, default 2) | Whether a recent verification message from that site exists. Returns only `found`, the message id and whether it holds a link or a code; **the code and the link are never returned.** A person handles it: park the job as `needs-human` with `email-verification-required`. |
+
+How it reads: the folder is selected with `readonly=True`, every fetch uses `BODY.PEEK[]` so a read never marks a message seen or changes a flag, and no send, reply, forward, move, copy, delete, flag or append call exists anywhere in `engine/tools/mailbox_reader.py`. TLS only: IMAP4_SSL on port 993, STARTTLS on any other port. It stores no attachment and no full body: only the two local index files and one event per matched reply.
+
+Configuration is one file, `<home>/state/mailbox.json`, holding `host`, `port` (default 993), `user`, `folder` (default `INBOX`) and either `password` or `password_file` (a path to a file whose first line is the password). Keep the password out of the JSON: `password_file` is the better choice, and the file should be readable only by you. Use a **dedicated job-search mailbox and an app password**, never your personal inbox or your main password.
+
+Two scheduled jobs keep it in step, both no-model and both DISABLED until you enable them:
+
+| Job | When | What it does |
+|---|---|---|
+| `mail-scan` (`engine/mail-scan.ps1`) | daily at 07:07 | Runs `engine/tools/mailbox_reader.py scan`: reads up to 14 days of mail read-only, matches messages to ledger jobs, records each matched reply once, and writes `state/mailbox-pending.json` for anything it cannot match. With no `state/mailbox.json` it says `no-mailbox` and does nothing. Counts only in `logs/run.log`: never an address, subject or body. |
+| `ghost-sweep` (`engine/ghost-sweep.ps1`) | daily at 07:21 | Reads `state/mailbox-replies.json`; a job with a reply is never called a ghost. If a mailbox **is** configured but the index is missing or older than 48 hours, it defers the whole sweep (`mailbox-not-checked` / `mailbox-index-stale`) rather than ghost a job on silence it never checked. |
+
+Who may call the mailbox tools: `apply-run` and `followup` (the fence allows every tool of the `mailbox` server to those two lanes and denies every other lane). The `followup` lane also parks one row it cannot move without a message through `record_stage` with the label `no-mailbox` or `email-verification-required`, confidence 0 and `source_ref` `none`. `tests/py/test_mailbox_reader.py` covers the reader, the tools, reply matching, the dedup rule and the ghost-sweep deferral; `tests/py/test_unconfigured_servers.py` checks the not-configured face; `tests/mail-scan.test.ps1` covers the scheduled job. **Live IMAP against a real provider is not proven in this repo:** it needs a mailbox and an app password (see CHECKPOINT 5 in the wiring guide).
 
 ## The command-line tools in `engine/tools/`
 
@@ -75,7 +92,9 @@ Python 3.11 or newer, standard library only (PyYAML is optional: without it `min
 | `ledger.py` | SQLite ledger for the job engine. All CLI output is JSON. Cannot set `submitted`, `confirmed` or `replied` (exit 3), and nothing leaves those three through `set-status`; the operator's `resolve-ambiguous <id> --as submitted or not-submitted --note <text>` settles a job stuck after an unclear submit. No lane server offers it. |
 | `ledger_mcp.py` | The ledger MCP server: the only way a lane touches the ledger (above). |
 | `profile_mcp.py` | The read-only profile MCP server (above). |
-| `vault_mcp.py`, `mailbox_mcp.py` | Honest "not configured" stand-ins that serve no tools (above). |
+| `vault_mcp.py` | The honest "not configured" stand-in that serves no tools (above). |
+| `mailbox_mcp.py` | The read-only mailbox MCP server (above): six tools when `<home>/state/mailbox.json` exists, no tools when it does not. |
+| `mailbox_reader.py` | The read-only IMAP reader and CLI behind the mailbox server and the `mail-scan` job: `status`, `scan`, `list`, `read`, `match`, `verification`. Never sends, never changes a flag. |
 | `mcp_stdio.py` | A minimal MCP server over stdio (JSON-RPC 2.0, one message per line), used by the servers above. |
 | `validator.py` | Field validator: deterministic PASS or FAIL per form field, plus a form hash. Gated questions pass only from the answers namespace of their own category. |
 | `field_mapper.py` | Deterministic field mapper: a label-regex table fills standard fields from your answers. The model then sees only the unmapped remainder. |
@@ -91,16 +110,16 @@ Python 3.11 or newer, standard library only (PyYAML is optional: without it `min
 | `miniyaml.py` | A small, safe parser for the YAML subset the profile files use (a library). |
 | `skill-gate.cjs` | The gate on MCP server and skill installs (below). |
 
-## Plug in your own vault or mailbox server
+## Plug in your own vault server (the mailbox is built)
 
-The repo ships no vault and no mailbox reader. Hands-off logins and email codes need one, and you write it. Until then a lane parks the job and you do that step by hand.
+The repo ships no vault. Hands-off logins need one, and you write it; the built-in read-only mailbox is described above and does not need a replacement. Until a vault exists a lane parks the job and you do that step by hand.
 
-1. Read the contract in `docs/WIRING-GUIDE.md` (the contract table near the top, and section 6). The rule that matters: **the model never receives a password or a verification code.** The server types or clicks it itself and returns only a handle, "verified" or "not found".
-2. Vet it with the rules below. A server that handles passwords or mail touches personal data, so it must be pinned (rule 2) and recorded in your own entries (rule 5).
+1. Read the contract in `docs/WIRING-GUIDE.md` (the contract table near the top, and section 6). The rule that matters: **the model never receives a password.** The server types it itself and returns only a handle.
+2. Vet it with the rules below. A server that handles passwords touches personal data, so it must be pinned (rule 2) and recorded in your own entries (rule 5).
 3. Write a stdio MCP server. `engine/tools/mcp_stdio.py` is a ready-made loop: `mcp_stdio.serve(name, version, tools, instructions)`.
-4. Put it where the stand-in is. The engine starts `engine/tools/vault_mcp.py` and `engine/tools/mailbox_mcp.py` by those file names. Rename the stand-in first so you can go back. The fence allows every tool of the `vault` server to `apply-run`, and every tool of `mailbox` to `apply-run` and `followup`, whatever the tool names are; it denies them to every other lane.
-5. Tell the lane about the new tools: the copies of the lane briefs in `<home>/briefs/` (the repo's `lanes/followup.md` says the mailbox has no tools).
-6. Replacing the two files changes what two tests expect. `tests/mcp-wiring.test.ps1` and `tests/py/test_unconfigured_servers.py` check that these servers advertise no tools, so they will fail for them. That is expected: change the tests in the same pull request.
+4. Put it where the stand-in is. The engine starts `engine/tools/vault_mcp.py` by that file name. Rename the stand-in first so you can go back. The fence allows every tool of the `vault` server to `apply-run`, whatever the tool names are; it denies it to every other lane. (The mailbox is the one already built: `engine/tools/mailbox_mcp.py` over `mailbox_reader.py`.)
+5. Tell the lane about the new tools: the copies of the lane briefs in `<home>/briefs/`.
+6. Replacing the vault stand-in changes what tests expect. `tests/mcp-wiring.test.ps1` and `tests/py/test_unconfigured_servers.py` check that the vault server advertises no tools, so they will fail for it. That is expected: change the tests in the same pull request.
 7. Prove it on a throwaway site with fake data (CHECKPOINT 5 in the wiring guide), and search the transcripts and logs for the password string.
 
 ## Vetting record
@@ -134,14 +153,14 @@ These come from the wiring guide's recommended list, checked on 2026-12-04, in i
 | # | Name | Version | Date | What it can access | Verdict | How to remove |
 |---|---|---|---|---|---|---|
 | 1 | **Playwright MCP** (Microsoft, official) | `0.0.86` in the engine's generated config; not vetted | not read | Whatever browser profile you attach (its cookies, logged-in sessions and installed extensions), through `--extension` or `--cdp-endpoint`. Works from accessibility snapshots. | NOT YET VETTED | Remove its entry from the generated OpenCode config; close the `jobpilot` profile. |
-| 2 | **Agent Browser** (Vercel) | not pinned | not read | A terminal-first headless browser CLI: the pages it opens, clicks and types into. Whether it can load an extension or reuse a persistent headed profile is not verified, and Simplify needs both. | NOT YET VETTED | Remove its skill or CLI entry from the config. |
+| 2 | **Agent Browser** (Vercel) | not pinned | not read | A terminal-first headless browser CLI: the pages it opens, clicks and types into. Whether it can reuse a persistent headed profile is not verified. (Simplify is manual-only, so extension support no longer matters.) | NOT YET VETTED | Remove its skill or CLI entry from the config. |
 | 3 | **Playwright CLI skill** | not pinned | not read | Real browser interactions driven from the terminal through the Playwright CLI. | NOT YET VETTED | Remove the skill from the config. Disable first while you measure. |
 | 4 | **Context7** | not pinned | not read | Sends your documentation queries to a hosted service. Works anonymously; an API key raises limits and must never be committed. Send it library names, never anything from your profile. | NOT YET VETTED | Remove its entry from the config; delete the key from your environment if you set one. |
 | 5 | **SkillMatch MCP** (PyPI `skillmatch-mcp`) | not pinned | not read | Your résumé and GitHub profile (job-fit analysis) and a local SQLite application tracker. Written for Claude; its behaviour under OpenCode is not verified. Read its `server.py` first. | NOT YET VETTED | Remove its entry from the config; `pip uninstall` the package; delete its local database. |
 | 6 | **RxResume MCP** | not pinned | not read | The Reactive Resume REST API of one instance, with API settings from environment variables: it sees and can change the résumés on that instance. 3 GitHub stars when checked; licence not stated. Optional. | NOT YET VETTED | Remove its entry from the config; revoke the API key on the instance. |
 | 7 | **JobApply MCP** (`sakshee5/jobapply-mcp-server`) | not pinned | not read | Fetches job descriptions from URLs and reads résumés (PDF, Word, text, Markdown). 2 GitHub stars when checked; no tool list, requirements or licence stated. Try only after reading the source. | NOT YET VETTED | Remove its entry from the config. |
 | 8 | **Firecrawl** | not pinned | not read | Needs an API key; page requests go to its service, so it sees every URL you give it. Public pages only. | NOT YET VETTED | Remove its entry from the config; revoke the API key. |
-| 9 | **1Password CLI skill** | not pinned | not read | Injects secrets without exposing them: it can reach what your 1Password account holds. Only if you already use 1Password; otherwise plug in your own vault server (the repo ships only a placeholder: see "Plug in your own vault or mailbox server" above). | NOT YET VETTED | Remove the skill from the config; revoke any service-account token you made. |
+| 9 | **1Password CLI skill** | not pinned | not read | Injects secrets without exposing them: it can reach what your 1Password account holds. Only if you already use 1Password; otherwise plug in your own vault server (the repo ships only a placeholder: see "Plug in your own vault server" above). | NOT YET VETTED | Remove the skill from the config; revoke any service-account token you made. |
 | 10 | **Agent Skill Creator** | not pinned | not read | Authors and validates `SKILL.md` files for your repo's own skills (an ATS-site cheat sheet per platform). Read the source for what it writes and where. | NOT YET VETTED | Remove the skill from the config. |
 | 11 | **Notion** | not pinned | not read | A shared tracker board: whatever you send it. Optional; your ledger remains the record. | NOT YET VETTED | Remove its entry from the config; revoke the integration in Notion. |
 

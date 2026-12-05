@@ -48,7 +48,7 @@ The door prints `REFUSED <id>: <reason>. Nothing was changed.` and logs it. Thre
 
 - The arguments are checked. The job id must match `[A-Za-z0-9][A-Za-z0-9._:-]*` (otherwise exit 3). The form hash must be 8 to 64 lowercase hex digits (otherwise `bad-form-hash`, exit 1).
 - `queue/gates.json` is loaded. If it is missing, unreadable or breaks its rules, the door prints `REFUSED: gates-invalid (...)` and stops (exit 1 for `--job`, 3 for `--list` and `--ready`). It fails closed.
-- For a single job, the door takes the lock `state/door.lock`. A second call that finds it held gets `door-busy` (exit 1, nothing logged, nothing changed). Run it again later; the autopilot runner does.
+- For a single job, the door takes the lock `state/door.lock`. A second call that finds it held gets `door-busy` (exit 1, nothing logged, nothing changed). Run it again later; the submit runner does.
 
 Then the checks, in order. The first one that fails is the reason:
 

@@ -6,7 +6,7 @@ LANE BRIEF apply-run current as of 2026-12-04
 - Run the field validator on the filled form; record the screenshot path and the form hash on the row.
 - Set the row to `validated` on a validator PASS, or to `needs-human` with the reason on any FAIL, missing required answer, CAPTCHA, two-factor prompt or surprise. Park only that one row, then move on to the next; never wait.
 - A form that needs a click to reach its next step cannot be finished here (no click tool is granted): park the row as `needs-human` naming the step, and move on.
-- List every validated row (job, company, score, form hash, screenshot path) in the handover. The autopilot runner hands validated rows to the door when the gates allow; nothing waits for the owner.
+- List every validated row (job, company, score, form hash, screenshot path) in the handover. The submit runner hands validated rows to the door when the gates allow; nothing waits for the owner.
 
 ## Never
 - Never press the final send control, call the submit door, or work around a dry run. Nothing is sent from this lane. Never ask for `browser_type`: its `submit` argument presses Enter.

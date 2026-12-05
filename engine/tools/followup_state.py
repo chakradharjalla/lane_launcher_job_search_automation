@@ -2,14 +2,17 @@
 """Follow-up state machine (guide Part P1). Code moves the stage; a model only proposes a label.
 
 The classifier is injected: classify(text) -> (label, confidence). This module never calls a model and never
-reads a mailbox. Replies are drafts only: draft_reply writes a file and a ledger row for a person to act on
-in the review desk. There is no function here that transmits anything, and the module imports no
-mail or network library (test T17 checks the source).
+opens a mailbox connection. Replies are drafts only: draft_reply writes a file and a ledger row for a person
+to act on in the review desk. The only mail-shaped input is the local JSON index a separate read-only scan
+writes; there is no function here that transmits anything, and the module imports no mail or network library
+(test T17 checks the source).
 
   apply_label   a label below the threshold, an unknown label or an illegal move parks the job as needs-human
                 (reason recorded, stage unchanged; a job the door marked submitted, confirmed or replied keeps that status
                 and only an event records the reason); a legal move calls ledger.set_stage
-  ghost_sweep   submitted or acknowledged with no event for ghost_days -> ghosted (and closed)
+  ghost_sweep   submitted or acknowledged with no event for ghost_days -> ghosted (and closed); a reply
+                recorded by the read-only mailbox scan counts as activity, and a configured mailbox whose
+                scan is missing or older than REPLY_INDEX_MAX_AGE_HOURS defers the sweep instead of guessing
   draft_reply   <home>/drafts/<job folder>/<kind>-<timestamp>.md plus a drafts row with status draft
 """
 import argparse
@@ -39,6 +42,8 @@ NOTIFY = ("screening", "interview", "assessment", "offer")   # a person should h
 SUBMITTED_STATUSES = ("submitted", "confirmed")              # the door's statuses that mean "applied, stage not yet recorded"
 THRESHOLD = 0.7
 GHOST_DAYS = 21
+REPLY_INDEX = "state/mailbox-replies.json"   # written by engine/tools/mailbox_reader.py scan
+REPLY_INDEX_MAX_AGE_HOURS = 48                     # older than this and the sweep will not ghost: it cannot see replies
 BODY_MAX = 20000
 JOB_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
 
@@ -117,13 +122,15 @@ def _last_activity(conn, job):
     return max((t for t in times if isinstance(t, str) and t), default=None)  # all are UTC TIME_FORMAT strings: they sort as text
 
 
-def ghost_sweep(conn, now, ghost_days=GHOST_DAYS):
+def ghost_sweep(conn, now, ghost_days=GHOST_DAYS, replies=None):
     """Close as ghosted every job still at submitted or acknowledged with no event for ghost_days. Returns their ids.
-    A job waiting on a person (needs-human) is left alone."""
+    A job waiting on a person (needs-human) is left alone. `replies` is {job id: reply time} from the last
+    mailbox scan: a reply counts as activity, so the sweep never calls a job a ghost when it has one."""
     if isinstance(ghost_days, bool) or not isinstance(ghost_days, int) or ghost_days < 1:
         raise ValueError("ghost_days must be a whole number of days, 1 or more")
     if not isinstance(now, datetime):
         raise ValueError("now must be a datetime")
+    replies = replies if isinstance(replies, dict) else {}
     cutoff = (now if now.tzinfo else now.replace(tzinfo=timezone.utc)).astimezone(timezone.utc) - timedelta(days=ghost_days)
     cutoff = cutoff.strftime(ledger.TIME_FORMAT)
     marks = ",".join("?" * len(SUBMITTED_STATUSES))
@@ -133,10 +140,38 @@ def ghost_sweep(conn, now, ghost_days=GHOST_DAYS):
     out = []
     for job in candidates:
         last = _last_activity(conn, job)
+        reply = replies.get(job["id"])
+        if isinstance(reply, str) and reply and (last is None or reply > last):
+            last = reply
         if last is not None and last <= cutoff:
             ledger.set_stage(conn, job["id"], "ghosted", f"ghost-sweep: no event for {ghost_days} days")
             out.append(job["id"])
     return out
+
+
+def reply_index(home, now, max_age_hours=REPLY_INDEX_MAX_AGE_HOURS):
+    """The last scan's {job id: reply time}, or a deferral reason. Reads one local JSON file: no mail, no network.
+    Returns (replies, reason): reason is '' when the index is fresh, else 'mailbox-not-checked' or 'mailbox-index-stale'."""
+    p = Path(home) / REPLY_INDEX
+    if not p.is_file():
+        return {}, "mailbox-not-checked"
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+        scanned = raw.get("scanned_at")
+        replies = {k: v for k, v in (raw.get("replies") or {}).items()
+                   if isinstance(k, str) and isinstance(v, str) and len(v) >= 20}
+    except (OSError, ValueError, AttributeError):
+        return {}, "mailbox-index-stale"
+    if not isinstance(scanned, str):
+        return {}, "mailbox-index-stale"
+    try:
+        when = datetime.strptime(scanned, ledger.TIME_FORMAT).replace(tzinfo=timezone.utc)
+    except ValueError:
+        return {}, "mailbox-index-stale"
+    age = (now if now.tzinfo else now.replace(tzinfo=timezone.utc)).astimezone(timezone.utc) - when
+    if age > timedelta(hours=max_age_hours):
+        return {}, "mailbox-index-stale"
+    return replies, ""
 
 
 def draft_reply(conn, home, job_id, kind, body):
@@ -176,14 +211,23 @@ def draft_reply(conn, home, job_id, kind, body):
 
 
 def main(argv=None):
-    """The scheduled job engine/ghost-sweep.ps1: run ghost_sweep once on the ledger of --home and print {"ghosted": <count>}."""
+    """The scheduled job engine/ghost-sweep.ps1: run ghost_sweep once on the ledger of --home and print
+    {"ghosted": <count>} (plus "deferred" and "reason" when a configured mailbox was not checked recently)."""
     p = argparse.ArgumentParser(prog="followup_state.py")
     p.add_argument("--home", required=True)
     p.add_argument("--days", type=int, default=GHOST_DAYS)
     args = p.parse_args(argv)
+    home = Path(args.home)
+    now = datetime.now(timezone.utc)
+    replies, reason = {}, ""
+    if (home / "state" / "mailbox.json").is_file():
+        replies, reason = reply_index(home, now)
+        if reason:   # a configured mailbox that was not read recently means silence was never checked
+            print(json.dumps({"ghosted": 0, "deferred": True, "reason": reason}))
+            return 0
     conn = ledger.connect(args.home)
     try:
-        closed = ghost_sweep(conn, datetime.now(timezone.utc), args.days)
+        closed = ghost_sweep(conn, now, args.days, replies)
     finally:
         conn.close()  # Windows cannot delete an open db file
     print(json.dumps({"ghosted": len(closed)}))

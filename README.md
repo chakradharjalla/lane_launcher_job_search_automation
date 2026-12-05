@@ -88,7 +88,7 @@ git clone https://github.com/chakradharjalla/lane_launcher_job_search_automation
 cd lane_launcher_job_search_automation
 ```
 
-No Git? On the project's web page choose **Code, then Download ZIP**, unzip it, and open a terminal in that folder.
+No Git? On the project's web page choose **Code, then Download ZIP**, unzip it, and open a terminal in that folder. The history uses Git's newer SHA-256 format, so an old Git can fail to clone it (see [troubleshooting](#something-went-wrong-troubleshooting)); the ZIP always works.
 
 ### Step 4. Run the setup script
 
@@ -182,7 +182,9 @@ Your computer must be **awake and signed in** at the scheduled times (the browse
 
 Out of the box Job Pilot **prepares everything and submits nothing**: it finds, scores, tailors, fills the form in a dry run, and checks it. Ready jobs wait for you. You can apply by hand, using what it prepared.
 
-To let it press Submit itself, you must provide a **submitter**: a small command you trust that opens the filled form and presses the button. This project does not ship one on purpose, so that you decide what presses Submit. Put the command on one line in `~/.jobpilot/state/submitter.txt`. The full contract (how it is called, the timeout, what it must check before clicking) is in [`docs/WIRING-GUIDE.md`](docs/WIRING-GUIDE.md). Even then the **door** applies every check first: daily caps, an excluded-companies list, the kill switches, "the form is the same one that was checked", and "this job was not already submitted".
+To let it press Submit itself, you must provide a **submitter**: a small command you trust that opens the filled form and presses the button. This project now ships one for Greenhouse, `engine/submitter/greenhouse_submitter.py`, and a person-run command that builds the packet and hands it to the door: `pwsh -NoProfile -File engine/submit.ps1 -Job <id> -Snapshot <filled form.json> -Url <page url>`. **It has never been run against a live portal**, so try it on one job while you watch, and apply by hand until you trust it. You can also write your own submitter. Either way, put the command on one line in `~/.jobpilot/state/submitter.txt`. The full contract (how it is called, the timeout, what it checks before clicking) is in [`docs/WIRING-GUIDE.md`](docs/WIRING-GUIDE.md). Even then the **door** applies every check first: daily caps, an excluded-companies list, the kill switches, "the form is the same one that was checked", and "this job was not already submitted".
+
+With no `state/submitter.txt`, the submit command and the submit runner both refuse in plain words: nothing can press Submit, so a person must.
 
 To see what is ready for submission: `python3 -I engine/door/apply_door.py --ready` (Windows: `python`).
 
@@ -225,6 +227,7 @@ A switch is just a file in `~/.jobpilot/state/` (`engine-off.txt`, `apply-off.tx
 | `pwsh: command not found` or "not recognized" | PowerShell 7 is not installed, or you must open a **new** terminal window after installing it. See [Step 2](#step-2-get-powershell-7). |
 | "running scripts is disabled" or "is not digitally signed" (Windows) | A ZIP download blocks scripts. Run `pwsh -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1`, or unblock the folder once: `Get-ChildItem -Recurse . \| Unblock-File`. |
 | `python` opens the Microsoft Store (Windows) | The Store "alias" is in the way. Install Python with `winget install --id Python.Python.3.13 --source winget`, open a **new** window, and check `python --version`. (Settings, Apps, Advanced app settings, App execution aliases: switch off the two "python" entries.) |
+| `git clone` stops with "object format", "mismatched algorithms" or "couldn't find remote ref" | Your Git is too old for the SHA-256 history this project uses. Update it (`winget upgrade Git.Git` on Windows, `brew install git` on Mac, your distribution's package on Linux), open a new terminal, check `git --version` (this was tested with 2.55), and clone again. Or use **Download ZIP** from [Step 3](#step-3-download-this-project). |
 | Mac asks to install "command line developer tools" | Click **Install** (a few minutes), then run the command again. This gives you Git and Python. |
 | `python3: command not found` (Mac and Linux) | `brew install python@3.13` (Mac) or your distribution's `python3` package, then open a new terminal. |
 | Setup says **FAIL** for something | Each FAIL says what is wrong, why it matters and the exact command to fix it for your system. Run that command, then run setup again. |
@@ -286,7 +289,9 @@ Principles that never bend:
 | `engine/opencode/` | The free-model adapter (pool, rotation, cooldown, cost tripwire). `.ps1` and `.sh` twins. |
 | `engine/tools/` | Ledger (SQLite), validator, evaluator, follow-up state machine, review desk, ingest screening, ATS discovery, weekly analytics, and the MCP tool servers each lane gets. Python 3.11, standard library only. |
 | `engine/door/apply_door.py` | The only path that may submit. |
-| `engine/submit-ready.ps1` | The autopilot runner that hands ready jobs to the door. |
+| `engine/submit-ready.ps1` | The submit runner that hands ready jobs to the door (refuses in plain words with no submitter). |
+| `engine/submit.ps1` | The person-run submit command: builds the packet and hands one job to the door. |
+| `engine/submitter/` | The Greenhouse submitter (one attempt, receipt and evidence, never retried) and its standard-library DevTools transport. |
 | `engine/register/` | Scheduler registration for Windows, macOS and Linux (`register-all` registers everything). |
 | `queue/gates.json` | Policy as data: caps, excluded companies and sites, gated questions. `queue/gates.careful.example.json` is a stricter version. |
 | `lanes/`, `agents/` | The lane briefs and agent roles. |

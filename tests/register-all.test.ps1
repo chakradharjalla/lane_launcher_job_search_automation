@@ -7,7 +7,7 @@ $all = Join-Path $reg 'register-all.ps1'
 $task = Join-Path $reg 'register-task.ps1'
 $pwsh = (Get-Process -Id $PID).Path
 $lanes = 'discover', 'score', 'tailor', 'apply-run', 'verify', 'followup', 'interview-prep'
-$jobs = 'blockers', 'gates-check', 'standing-loops', 'disk-sentinel', 'submit-ready', 'ats-discover', 'weekly-analytics', 'ghost-sweep'
+$jobs = 'blockers', 'gates-check', 'standing-loops', 'disk-sentinel', 'submit-ready', 'ats-discover', 'weekly-analytics', 'ghost-sweep', 'mail-scan', 'browser-up', 'watchdog'
 
 Check 'register-all.ps1 exists' { Test-Path -LiteralPath $all } True
 Check 'register-all.sh exists and has no CRLF' { $b = [IO.File]::ReadAllBytes((Join-Path $reg 'register-all.sh')); -not ($b -contains 13) } True
@@ -37,7 +37,7 @@ try {
   @'
 param(
   [Parameter(Mandatory, ParameterSetName = 'Lane')][ValidateSet('discover', 'score', 'tailor', 'apply-run', 'verify', 'followup', 'interview-prep')][string]$Lane,
-  [Parameter(Mandatory, ParameterSetName = 'Job')][ValidateSet('blockers', 'gates-check', 'standing-loops', 'disk-sentinel', 'submit-ready', 'ats-discover', 'weekly-analytics', 'ghost-sweep')][string]$Job,
+  [Parameter(Mandatory, ParameterSetName = 'Job')][ValidateSet('blockers', 'gates-check', 'standing-loops', 'disk-sentinel', 'submit-ready', 'ats-discover', 'weekly-analytics', 'ghost-sweep', 'mail-scan', 'browser-up', 'watchdog')][string]$Job,
   [switch]$PlanOnly,
   [switch]$Enable
 )

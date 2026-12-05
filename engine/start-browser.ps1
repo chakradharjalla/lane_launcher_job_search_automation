@@ -20,7 +20,7 @@
   Refuses to start when the port is already open and it is not this profile's Chrome. If this profile's Chrome already runs on the port it starts
   nothing and says so. -PlanOnly prints the exact command and any problem, and starts nothing.
 
-  Optional by hand: the Simplify Copilot extension (Chrome Web Store, search "Simplify Copilot"; site https://simplify.jobs/). It is not installed for you.
+  Simplify Copilot is MANUAL-ONLY in this project: do not install it in this profile. Its terms on automated use were never read and no agent API exists, so no lane drives it.
 .EXAMPLE
   pwsh -NoProfile -File engine/start-browser.ps1 -PlanOnly
 .EXAMPLE
@@ -158,7 +158,7 @@ function Write-BrowserNextSteps($Plan) {
   Write-Host 'Do these once, by hand, in the Chrome window that opens:'
   Write-Host '  - Log in to the job sites you want the lanes to use (and the job-search email). Stay logged in; the lanes reuse the session.'
   Write-Host '  - This is NOT your normal Chrome profile: none of your normal sign-ins are in it. Do not sign in to personal accounts here.'
-  Write-Host '  - Optional: add the Simplify Copilot extension yourself (Chrome Web Store, search "Simplify Copilot"; site https://simplify.jobs/). It is not installed for you.'
+  Write-Host '  - Do not add the Simplify Copilot extension: it is manual-only here and no lane uses it.'
   Write-Host "  - Your sign-ins are kept in $($Plan.ProfileDir). Run this script again any time to reopen the window."
   Write-Host "The debug port ($($Plan.Port)) listens on this computer only (127.0.0.1). Anything on this computer running as you can control that window through it: keep it for job sites only, and never forward the port."
 }

@@ -29,8 +29,11 @@ claim on it is younger than the ledger's stale window (an older claim, which the
 when an application of the job has a submit on record. An EMPTY listing closes nothing (an API glitch must not wipe the queue).
 Closed rows are not reopened.
 
-Field names below follow each ATS's public docs as recalled. [VERIFY] every one against a live response before trusting
-the run: this module was tested offline with fakes and has not been run against the live endpoints.
+Field names: all three boards were checked against live responses on 2026-12-04 (see docs/ats-live-check.md)
+and every name read below was present in every job served: Greenhouse `greenhouse:gitlab` (231 jobs), Lever
+`lever:leverdemo` (10 jobs, `createdAt` is epoch milliseconds, handled by _posted), Ashby `ashby:ashby` (72
+jobs). Dry runs of this script against all three boards emitted real `new` events. One board per platform is
+proved, not every board: a board that omits a field still yields an empty value for it, never a guessed one.
 """
 import argparse
 import functools
@@ -201,7 +204,7 @@ def _lever_text(j):
 
 
 def _posting(site, j):
-    """One compact record, or None when the item has no usable id (or Ashby says it is not listed). [VERIFY] field names."""
+    """One compact record, or None when the item has no usable id (or Ashby says it is not listed). Field names live-checked 2026-12-04 (docs/ats-live-check.md)."""
     if site == "greenhouse":
         loc = j.get("location")
         ext, title, url = j.get("id"), j.get("title"), j.get("absolute_url")
