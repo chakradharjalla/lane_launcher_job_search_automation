@@ -58,6 +58,8 @@ On a small machine (about 1 GB free) run one process at a time and close the bro
 | `assets.test.ps1` | Lane briefs, agent definitions, the OpenCode flow and the Zed tasks: grammar, safety wording, that every data file parses (needs PyYAML), and that no file or folder named `*openclaw*` exists in the repo except `docs/OPENCLAW.md`. |
 | `ats-discover.test.ps1` | The scheduled job wrapper `engine/ats-discover.ps1`, run as a script against a stub interpreter. |
 | `ghost-sweep.test.ps1` | The scheduled job `engine/ghost-sweep.ps1` against a scratch home: no ledger, an empty ledger, a stale submitted job closed once, the kill switch, a failing python, one run.log line each time. |
+| `mail-scan.test.ps1` | The scheduled job `engine/mail-scan.ps1` against a scratch home: no mailbox configured (`no-mailbox`), configured but no ledger, the kill switch, an unreadable mailbox (a code-only failure cause, no password or server text logged), `JOBPILOT_HOME`, and that it never sends mail or touches HTTP. The scan against a fake IMAP server is `test_mailbox_reader.py`. |
+| `watchdog.test.ps1` | The scheduled job `engine/watchdog.ps1` against a scratch home: a fresh home alerts for every scheduled lane/job, all-but-one fresh alerts only for the stale one, a second pass does not re-alert (one alert per episode), a lane seen again then missed again re-alerts, the kill switch, and the heartbeat file. |
 | `weekly-analytics.test.ps1` | The scheduled job `engine/weekly-analytics.ps1` against a scratch home: the report file, the one summary line, no ledger yet, a failing python, the Monday guard, the ledger left untouched. |
 | `auth.test.ps1` | `engine/lib/auth.lib.ps1` with fake values: child-only token injection, the API-key refusal, the stand-down marker, and that no token text reaches disk or output. |
 | `backend.test.ps1` | The backend switch (`free`, `max`, `gateway`; default `free`), model source classes and the lane policy (personal-data lanes local only), rotation, cooldowns, cross-backend fallback, the Claude model chain, the kill switch and the skip causes. |
@@ -93,7 +95,8 @@ On a small machine (about 1 GB free) run one process at a time and close the bro
 | `skill-gate.test.ps1` | Runs `tests/skill-gate.test.cjs` with `node --test` (the MCP and skill install gate). |
 | `standing-loops.test.ps1` | The outcome watcher (record a confirmation once) and the daily readiness sweep. |
 | `status.test.ps1` | `engine/status.ps1`: one read-only screen, with an injected ledger. |
-| `submit-ready.test.ps1` | `engine/submit-ready.ps1` (the autopilot runner) against a fake Python and a stub snapshotter that play back scripted answers: the `-Max` cap, refusals, the run budget (`stopped-by=budget`), the per-call time limits, and the snapshotter hook (skip on failure, `snapshot-unverified` without one). |
+| `submit-ready.test.ps1` | `engine/submit-ready.ps1` (the submit runner) against a fake Python and a stub snapshotter that play back scripted answers: the `-Max` cap, refusals, the plain-language no-submitter gate, the run budget (`stopped-by=budget`), the per-call time limits, and the snapshotter hook (skip on failure, `snapshot-unverified` without one). |
+| `submit.test.ps1` | `engine/submit.ps1` against the real door and a fake submitter that records its arguments: the no-submitter refusal, the packet, a submitted call, an ambiguous call that is never retried, and the usage refusals. |
 | `tick.test.ps1` | The tick: the world fingerprint, the one launch-or-skip decision, gate awareness, the one log line. |
 
 ## Python test files (`tests/py`)
@@ -102,6 +105,8 @@ On a small machine (about 1 GB free) run one process at a time and close the bro
 |---|---|
 | `test_answer_cache.py` | The answer cache: a hit means no model call; the key ignores case, punctuation and spacing. |
 | `test_apply_door.py` | The door: the order of checks, every refusal reason, the caps, the lock, the submitter hook contract and `submit-ambiguous`. |
+| `test_build_packet.py` | The submit packet: the pinned form hash, a changed form refused, required values, the ledger URL and status, and files inside or outside the private home. |
+| `test_greenhouse_submitter.py` | The Greenhouse submitter against a fake page: one click, the receipt and evidence, a live form that changed, a kill switch, a captcha, and no retry. |
 | `test_ats_discover.py` | ATS discovery: de-duplication, the 429 stop, the per-run cap, closed postings, pacing (T11 to T14). |
 | `test_claims_check.py` | The truthfulness gate for tailored output. |
 | `test_evaluate.py` | The evaluation record, the floor and the exclusions (T15), model output parsing. |
@@ -121,7 +126,9 @@ On a small machine (about 1 GB free) run one process at a time and close the bro
 | `test_report.py` | The read-only funnel report and its HTML page. |
 | `test_review_desk.py` | The review desk: list, snooze, answer, open, draft actions, and the localhost, Host and CSRF checks. |
 | `test_submit_path_e2e.py` | Door, follow-up park, owner re-queue, re-validate, door again, with a fake submitter that counts clicks: nothing clicks twice for one posting. |
-| `test_unconfigured_servers.py` | The vault and mailbox stand-ins stay empty. |
+| `test_mailbox_reader.py` | The read-only IMAP reader and mailbox MCP server against a fake connection: config and password-file handling, `readonly=True` and `BODY.PEEK[]` only (any mutating command fails), header and body parsing with attachments ignored, company-and-title matching (lookalike and reserved-TLD domains refused), a matched reply recorded once with no body stored, unmatched mail left as a body-free pending record, `mailbox_find_verification` returning no code and no link, the ghost sweep never ghosting a job with a reply and deferring on a missing or stale index, and the server advertising no tools without a config. |
+| `test_model_eval.py` | The local-model eval harness (`engine/tools/model_eval.py`) against a fake transport: JSON extraction, fill scoring (trap fields and values from nowhere count as invented), tailor claim scoring (bad line or a number not in the cited line is unsupported), and the bar rule (an inventing model is barred from apply-run; a dead server is a recorded error). The live runs are in `docs/model-eval.md`. |
+| `test_unconfigured_servers.py` | The vault stand-in always stays empty; the mailbox stand-in stays empty only while unconfigured. |
 | `test_validator.py` | The field validator: PASS or FAIL per field, gated answer keys, the classifier, `load_gates`. |
 
 Helper files in the same folder are not tests: `gates_verdict.py` (the shared gates table) and `mcp_probe.py`.

@@ -177,7 +177,7 @@ $ok = Run-Browser
 Check 'start-browser: a free port starts Chrome once with the planned command' { ($ok.Result.ExitCode -eq 0) -and ($script:Started.Count -eq 1) -and ($script:Started[0] -match '--remote-debugging-port=9222') -and ($script:Started[0] -match 'chrome-profile') } 'True'
 Check 'start-browser: creates the dedicated profile folder inside the home' { Test-Path -LiteralPath (Join-Path $bh 'chrome-profile') -PathType Container } 'True'
 Check 'start-browser: says the port is loopback only and verified it' { ($ok.Text -match '127\.0\.0\.1') -and ($ok.Text -match '(?i)this computer only|loopback') } 'True'
-Check 'start-browser: tells you to log in once by hand and about Simplify (not installed for you)' { ($ok.Text -match '(?i)log in|sign in') -and ($ok.Text -match 'Simplify') -and ($ok.Text -match '(?i)not installed for you') } 'True'
+Check 'start-browser: tells you to log in once by hand and about Simplify (manual-only, not installed for you)' { ($ok.Text -match '(?i)log in|sign in') -and ($ok.Text -match 'Simplify') -and ($ok.Text -match '(?i)manual-only') } 'True'
 Check 'start-browser: says this is not your normal Chrome profile' { $ok.Text -match '(?i)not your normal Chrome' } 'True'
 $busy = Run-Browser @{ PortOpen = { param($n) $true }; ChromeCommandLines = { @('chrome --remote-debugging-port=9222 --user-data-dir=/somewhere/else') } }
 Check 'start-browser: refuses when the port is used by something that is not this profile (exit 1, nothing started)' { ($busy.Result.ExitCode -eq 1) -and ($script:Started.Count -eq 0) -and ($busy.Text -match '9222') -and ($busy.Text -match '-Port') } 'True'

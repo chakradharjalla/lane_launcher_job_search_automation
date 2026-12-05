@@ -182,7 +182,9 @@ Your computer must be **awake and signed in** at the scheduled times (the browse
 
 Out of the box Job Pilot **prepares everything and submits nothing**: it finds, scores, tailors, fills the form in a dry run, and checks it. Ready jobs wait for you. You can apply by hand, using what it prepared.
 
-To let it press Submit itself, you must provide a **submitter**: a small command you trust that opens the filled form and presses the button. This project does not ship one on purpose, so that you decide what presses Submit. Put the command on one line in `~/.jobpilot/state/submitter.txt`. The full contract (how it is called, the timeout, what it must check before clicking) is in [`docs/WIRING-GUIDE.md`](docs/WIRING-GUIDE.md). Even then the **door** applies every check first: daily caps, an excluded-companies list, the kill switches, "the form is the same one that was checked", and "this job was not already submitted".
+To let it press Submit itself, you must provide a **submitter**: a small command you trust that opens the filled form and presses the button. This project now ships one for Greenhouse, `engine/submitter/greenhouse_submitter.py`, and a person-run command that builds the packet and hands it to the door: `pwsh -NoProfile -File engine/submit.ps1 -Job <id> -Snapshot <filled form.json> -Url <page url>`. **It has never been run against a live portal**, so try it on one job while you watch, and apply by hand until you trust it. You can also write your own submitter. Either way, put the command on one line in `~/.jobpilot/state/submitter.txt`. The full contract (how it is called, the timeout, what it checks before clicking) is in [`docs/WIRING-GUIDE.md`](docs/WIRING-GUIDE.md). Even then the **door** applies every check first: daily caps, an excluded-companies list, the kill switches, "the form is the same one that was checked", and "this job was not already submitted".
+
+With no `state/submitter.txt`, the submit command and the submit runner both refuse in plain words: nothing can press Submit, so a person must.
 
 To see what is ready for submission: `python3 -I engine/door/apply_door.py --ready` (Windows: `python`).
 
@@ -287,7 +289,9 @@ Principles that never bend:
 | `engine/opencode/` | The free-model adapter (pool, rotation, cooldown, cost tripwire). `.ps1` and `.sh` twins. |
 | `engine/tools/` | Ledger (SQLite), validator, evaluator, follow-up state machine, review desk, ingest screening, ATS discovery, weekly analytics, and the MCP tool servers each lane gets. Python 3.11, standard library only. |
 | `engine/door/apply_door.py` | The only path that may submit. |
-| `engine/submit-ready.ps1` | The autopilot runner that hands ready jobs to the door. |
+| `engine/submit-ready.ps1` | The submit runner that hands ready jobs to the door (refuses in plain words with no submitter). |
+| `engine/submit.ps1` | The person-run submit command: builds the packet and hands one job to the door. |
+| `engine/submitter/` | The Greenhouse submitter (one attempt, receipt and evidence, never retried) and its standard-library DevTools transport. |
 | `engine/register/` | Scheduler registration for Windows, macOS and Linux (`register-all` registers everything). |
 | `queue/gates.json` | Policy as data: caps, excluded companies and sites, gated questions. `queue/gates.careful.example.json` is a stricter version. |
 | `lanes/`, `agents/` | The lane briefs and agent roles. |

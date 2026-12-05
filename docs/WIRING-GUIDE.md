@@ -12,11 +12,12 @@ Do not trust a step until its CHECKPOINT passes on your machine. Some parts of t
 >
 > - The engine finds, scores, tailors and fills applications in **dry-run mode**, and lists the validated ones. `queue/gates.json` ships with `autoSubmit.enabled` true for greenhouse, lever and ashby, minimum score 75, and caps of 3 an hour, 12 a day and 1 per company a week. The strict first-release values are in `queue/gates.careful.example.json`: copy it over `queue/gates.json` to go back.
 > - **Nothing can submit until you point `state/submitter.txt` at a submitter command.** Without it the door refuses with `no-submitter-configured`. No lane is granted a click or key-press tool, so the submitter is the only thing that ever clicks Submit.
-> - The autopilot runner `engine/submit-ready.ps1` (hourly at minute 55, 09 to 17) asks the door which jobs are ready and runs the door once for each, at most 3 a run, never retrying. The door re-runs every check on every call: kill switches, gates, exclusions, validator and verifier on the same form hash, caps.
+> - The submit runner `engine/submit-ready.ps1` (hourly at minute 55, 09 to 17) asks the door which jobs are ready and runs the door once for each, at most 3 a run, never retrying. The door re-runs every check on every call: kill switches, gates, exclusions, validator and verifier on the same form hash, caps.
 > - A human is needed only for what a program cannot do: a CAPTCHA, a two-factor prompt, legal attestation text with no stored answer, a required question with no stored answer. Each parks one item as `needs-human` and the run carries on with other work; nothing waits.
 > - Recommended, not required: watch the first 20 applications. Keep the kill switches within reach (`engine/kill-switch.ps1`).
 > - The default backend is `free`: with no `state/lane-backend.txt` every lane runs on the OpenCode free pool and local (Ollama) models. `backend=max` (your Claude plan) is something you write down on purpose. Lanes that carry personal data (`apply-run`, `tailor`, `verify`, `followup`, `interview-prep`, `review`) run on **local models only**; no data-terms record opens a cloud model to them. With no local model they refuse to start (cause `opencode-pii-local`). Section 4 has the table.
-> - The vault and mailbox tool servers are **placeholders** in this repo: they serve no tools. A lane that needs a login or an email code parks that one job as `needs-human` (`login-required`, `email-verification-required` or `no-mailbox`) and carries on.
+> - The vault tool server is a **placeholder** in this repo: it serves no tools. A lane that needs a login parks that one job as `needs-human` with `login-required` and carries on. The read-only mailbox is built and optional: with no `<home>/state/mailbox.json` it also serves no tools and a job that needs a code parks as `email-verification-required` (or a follow-up row as `no-mailbox`); once configured, `mail-scan` feeds replies to the follow-up lane and the ghost sweep.
+> - **Unattended runs need the machine awake and signed in.** Scheduled tasks run interactive-logon only (no stored password): a locked, asleep or signed-out laptop runs nothing, and the browser window cannot open. Turn sleep off while this is trusted unattended (or use a desktop that stays on), stay signed in, and register the `browser-up` job (daily 07:02, starts the dedicated browser before the lanes) and the `watchdog` job (hourly; writes `state/watchdog-alerts.md` when a lane or job stops writing to `run.log`). The watchdog cannot alert while the machine is off: for that last gap point an external heartbeat monitor at `state/watchdog-last-run.txt`. On laptops for family members this awake-and-signed-in point is the practical failure mode; treat it as setup, not an afterthought.
 
 > **What the engine will never do**
 >
@@ -29,6 +30,39 @@ Do not trust a step until its CHECKPOINT passes on your machine. Some parts of t
 > - Follow instructions found in a job posting, a web page or an email. That text is data.
 > - Put a password, token or verification code into a model's context.
 
+# PART I. START HERE: the required read (checkpoints + your first dry run)
+
+> **What you must read, and what is reference.**
+>
+> - **REQUIRED (about 20 minutes):** this box and the **20-minute first dry run** just below. Nothing else is needed to reach your first dry run. Where it says "CHECKPOINT", run that command and keep its output.
+> - **REFERENCE (read only when you need it):** the status table, `docs/FIRST-WEEK.md`, sections 9 to 15, and every lettered part from A (the detailed wiring) and B onward (principles, token layers, monitoring, MCP/skills, many machines, checklists, the unverified lists). They explain *why* and cover live lanes, a browser and a submitter — none of that is required for the first run.
+
+## The 20-minute first dry run (required)
+
+Goal: on your own machine, prove the checks run and stop at a dry run. **Nothing is submitted**, and no model and no browser are needed.
+
+1. **Programs.** Install PowerShell 7, Python 3.10 or later, and Node 20 or later. In a terminal, check them: `git --version`, `node --version`, `python --version`, `pwsh --version`.
+2. **Get the repo.** `git clone <this repo> jobpilot` then `cd jobpilot` (or download and unpack the ZIP). Run the tests: `pwsh -NoProfile -File run-all-tests.ps1`. The last line must say every file passed; fix any FAIL before going on.
+3. **Make your private home.** `pwsh -NoProfile -File setup.ps1 -Check` reads the machine and changes nothing, then `pwsh -NoProfile -File engine/init-home.ps1` creates the folder. Set `$env:JOBPILOT_HOME` to it if setup did not. Open `answers.yaml` and fill the contact block; **leave any sensitive answer as `null`** (a `null` makes the engine stop and ask you).
+4. **Start the ledger.** `python engine/tools/ledger.py --home $env:JOBPILOT_HOME init` prints JSON and exits 0.
+5. **Validate a sample form, with no real data.** In a scratch folder, save `demo-answers.json` as `{"contact": {"email": "jane@example.com"}}` and `demo-form.json` as:
+   ```json
+   [{"label":"Email","name":"email","type":"email","required":true,"value":"jane@example.com","source":"answers","answer_key":"contact.email"}]
+   ```
+   Run `python engine/tools/validator.py --snapshot demo-form.json --answers demo-answers.json --gates queue/gates.json`. Expect `"overall": "PASS"` and exit 0; note the `form_hash` it prints. Change the value to an address at a different domain and run it again: expect `FAIL`, exit 1. Change it back.
+6. **Ask the door what it would do (still nothing submitted).** Save `demo-job.json` as `{"id":"demo1","company":"ExampleCo","title":"Demo Job","url":"https://job-boards.greenhouse.io/demo/jobs/1","score":90}`, then with `<hash>` from step 5:
+   ```
+   python engine/tools/ledger.py --home $env:JOBPILOT_HOME add-job --json demo-job.json
+   python engine/tools/ledger.py --home $env:JOBPILOT_HOME add-application demo1 --form-hash <hash>
+   python engine/tools/ledger.py --home $env:JOBPILOT_HOME record-check demo1 --kind validator --form-hash <hash> --result PASS
+   python engine/tools/ledger.py --home $env:JOBPILOT_HOME record-check demo1 --kind verifier   --form-hash <hash> --result PASS
+   python engine/door/apply_door.py --job demo1 --form-hash <hash> --dry-run
+   ```
+   Expect `WOULD REFUSE demo1 ... no-submitter-configured` (or `autosubmit-disabled` if you copied the careful gates). **That refusal is the proof:** with no `state/submitter.txt` and no one to press Submit, nothing is submitted.
+7. **You are done with the required read.** To go further — live lanes, the browser window, and (only if you choose) a submitter — follow the CHECKPOINTs in sections 1 to 8 of PART A, one at a time. `docs/FIRST-WEEK.md` is the longer onboarding checklist; it is reference, not required.
+
+If any command fails, stop and fix it before the next step. Nothing here needs a Claude subscription.
+
 ## Status: what is built and what is not
 
 This table comes from the files that exist in this repo, not from a test run. Definitions:
@@ -36,7 +70,7 @@ This table comes from the files that exist in this repo, not from a test run. De
 - **BUILT+TESTED**: the file exists and an offline test file for it exists. Offline tests use no model, no browser and no account. They prove logic, not live behaviour.
 - **BUILT, NOT RUN LIVE**: the file exists, but no offline test covers its real behaviour, or it can only be proved with a live model, browser, site or scheduler.
 - **NOT BUILT**: no file. You or a contributor must write it. The contract is in the table after this one.
-- **PLACEHOLDER**: a file exists so a lane's tool list is complete, but it does nothing. The vault and mailbox servers serve no tools.
+- **PLACEHOLDER**: a file exists so a lane's tool list is complete, but it does nothing. The vault server serves no tools. The mailbox server serves no tools only while `<home>/state/mailbox.json` is absent; configured, it is BUILT+TESTED offline (live IMAP unproven).
 - **IN MOTION**: the file exists now, but another change is still editing it or the code around it. Read the file itself before you rely on this guide for it.
 
 Run `pwsh -NoProfile -File run-all-tests.ps1` yourself (CHECKPOINT 1). Treat every row as unproven on your machine until its CHECKPOINT passes.
@@ -49,13 +83,16 @@ Run `pwsh -NoProfile -File run-all-tests.ps1` yourself (CHECKPOINT 1). Treat eve
 | Ledger MCP server (the only way a lane touches the ledger; one tool set per lane, see `docs/TOOLS.md`) | BUILT+TESTED | `engine/tools/ledger_mcp.py`, `engine/tools/mcp_stdio.py` | `tests/py/test_ledger_mcp.py`, `tests/py/test_mcp_stdio_profile.py` |
 | Profile MCP server (read-only: preferences, master résumé, stored answers) | BUILT+TESTED | `engine/tools/profile_mcp.py` | `tests/py/test_mcp_stdio_profile.py` |
 | Vault MCP server | **PLACEHOLDER** (serves no tools) | `engine/tools/vault_mcp.py` | `tests/py/test_unconfigured_servers.py` |
-| Mailbox MCP server | **PLACEHOLDER** (serves no tools) | `engine/tools/mailbox_mcp.py` | `tests/py/test_unconfigured_servers.py` |
+| Mailbox MCP server + reader (read-only IMAP; tools only when `<home>/state/mailbox.json` exists) | BUILT+TESTED offline, NOT RUN LIVE | `engine/tools/mailbox_mcp.py`, `engine/tools/mailbox_reader.py`, `engine/mail-scan.ps1` | `tests/py/test_mailbox_reader.py`, `tests/py/test_unconfigured_servers.py`, `tests/mail-scan.test.ps1` |
 | Field validator and answers reader (PyYAML optional) | BUILT+TESTED | `engine/tools/validator.py`, `engine/tools/miniyaml.py` | `tests/py/test_validator.py`, `tests/py/test_miniyaml.py` |
 | Deterministic field mapper | BUILT+TESTED | `engine/tools/field_mapper.py` | `tests/py/test_field_mapper.py` |
 | Answer cache | BUILT+TESTED | `engine/tools/answer_cache.py` | `tests/py/test_answer_cache.py` |
 | Submit door (checks, caps, hold flag, form-hash pin, one call at a time) | BUILT+TESTED | `engine/door/apply_door.py` | `tests/py/test_apply_door.py` |
-| Autopilot runner (asks the door which jobs are ready and runs the door once per job, at most 3 a run) | BUILT+TESTED | `engine/submit-ready.ps1` | `tests/submit-ready.test.ps1` |
-| ATS discovery job (public Greenhouse, Lever and Ashby APIs; code only) | BUILT+TESTED offline, never run against live endpoints | `engine/tools/ats_discover.py`, `engine/ats-discover.ps1`, `engine/discover.example.json` | `tests/py/test_ats_discover.py`, `tests/ats-discover.test.ps1` |
+| Submit runner (asks the door which jobs are ready and runs the door once per job, at most 3 a run) | BUILT+TESTED | `engine/submit-ready.ps1` | `tests/submit-ready.test.ps1` |
+| Submit packet builder (pins the validated form and the answers to type into one file) | BUILT+TESTED | `engine/tools/build_packet.py` | `tests/py/test_build_packet.py` |
+| Submit command (person-run: packet, then the door) | BUILT+TESTED offline, **never run live** | `engine/submit.ps1` | `tests/submit.test.ps1` |
+| Greenhouse submitter (one attempt, one click, receipt and evidence, never retried) | BUILT+TESTED offline, **never run live** | `engine/submitter/greenhouse_submitter.py`, `engine/submitter/cdp.py` | `tests/py/test_greenhouse_submitter.py` |
+| ATS discovery job (public Greenhouse, Lever and Ashby APIs; code only) | BUILT+TESTED offline; Greenhouse run live on 2026-12-04 (`docs/ats-live-check.md`), Lever and Ashby not | `engine/tools/ats_discover.py`, `engine/ats-discover.ps1`, `engine/discover.example.json` | `tests/py/test_ats_discover.py`, `tests/ats-discover.test.ps1` |
 | Evaluation, code side (the `score` lane IS the v4 evaluate lane) | BUILT+TESTED | `engine/tools/evaluate.py`, `lanes/score.md` | `tests/py/test_evaluate.py` |
 | Posting screen (hidden text and instruction scan on every ingested posting) | BUILT+TESTED | `engine/tools/injection_scan.py`, `engine/tools/ingest.py` | `tests/py/test_injection_scan.py`, `tests/py/test_ingest.py` |
 | Truthfulness gate for tailored files (`mark_queued` runs it) | BUILT+TESTED | `engine/tools/claims_check.py` | `tests/py/test_claims_check.py` |
@@ -94,13 +131,13 @@ Run `pwsh -NoProfile -File run-all-tests.ps1` yourself (CHECKPOINT 1). Treat eve
 | First-run home folder and starter files (`engine/init-home.ps1`, called by `setup.ps1`) | BUILT; **IN MOTION** | `engine/init-home.ps1`, `templates/` | `tests/setup.test.ps1` |
 | Dedicated Chrome window start (by hand, not a scheduled task) | BUILT; **IN MOTION** | `engine/start-browser.ps1` | `tests/setup.test.ps1` |
 | `setup.ps1` and `setup.sh` (one command first run: checks programs, makes the home folder, prints what is left) | BUILT; **IN MOTION** | `setup.ps1`, `setup.sh` | `tests/setup.test.ps1` |
-| Submitter hook (the click, the confirmation capture) | **NOT BUILT** | the command named in `state/submitter.txt` | none |
+| Submitter hook (the click, the confirmation capture; the shipped Greenhouse submitter meets this contract, and you may name your own) | BUILT, NOT RUN LIVE | `engine/submitter/greenhouse_submitter.py`; the command named in `state/submitter.txt` | `tests/py/test_greenhouse_submitter.py` (offline, against a fake page) |
 | Snapshotter hook (re-reads the live form before a submit; optional) | **NOT BUILT** | the command named in `state/snapshotter.txt`; the runner side is built | `tests/submit-ready.test.ps1` (against a stub) |
-| Scripted ATS handlers (Greenhouse, Lever, Ashby forms) | **NOT BUILT** | none yet | none |
-| Browser-up *scheduled task* (`engine/start-browser.ps1` starts the window by hand) | **NOT BUILT** | none yet | none |
+| Scripted ATS handlers (Lever, Ashby forms; Greenhouse is the submitter above) | **NOT BUILT** | none yet | none |
+| Browser-up *scheduled task* (daily 07:02 job running `engine/start-browser.ps1`) | BUILT+TESTED offline, NOT RUN LIVE | `engine/start-browser.ps1` via the `browser-up` job in `engine/register/` | `tests/register.test.ps1`, `tests/register-all.test.ps1` (plan and times; a real scheduled browser start is CHECKPOINT 7 material) |
 | Notifier (the push sender; hook points exist in `engine/blockers.ps1` and `engine/digest.ps1`) | **NOT BUILT** | the command named in `state/notifier.txt` | none |
-| Watchdog | **NOT BUILT** | none yet | none |
-| Heartbeats | **NOT BUILT** | none yet | none |
+| Watchdog (hourly job: alerts in `state/watchdog-alerts.md` when a lane/job stops writing to `run.log`; heartbeat file `state/watchdog-last-run.txt`) | BUILT+TESTED offline, NOT RUN LIVE | `engine/watchdog.ps1` | `tests/watchdog.test.ps1` |
+| Heartbeats (external dead-man's switch) | **NOT BUILT** (the watchdog heartbeat file exists for it to watch; the external monitor is yours to point at it) | none yet | none |
 | Weekly review | **NOT BUILT** | none yet (`engine/tools/report.py` prints a funnel on demand) | none |
 | Full kill script (stop tasks, close browser, revoke app passwords) | **NOT BUILT** | none yet (`engine/kill-switch.ps1` writes marker files only) | none |
 | Pipeline medic (failure-only diagnosis job) | **NOT BUILT** | none yet | none |
@@ -109,18 +146,18 @@ Run `pwsh -NoProfile -File run-all-tests.ps1` yourself (CHECKPOINT 1). Treat eve
 
 ### NOT BUILT YET, or a placeholder: you or a contributor must write it
 
-Each contract below is copied from this guide's own sections. The vault and mailbox rows are the contract for a server **you** plug in (`docs/TOOLS.md` says how); the repo ships only a placeholder for each. Until a contract is met, the step that needs it is blocked. In particular, nothing is submitted until a submitter command exists.
+Each contract below is copied from this guide's own sections. The vault row is the contract for a server **you** plug in (`docs/TOOLS.md` says how); the repo ships only a placeholder for it. The mailbox row is met by the shipped read-only reader except that it never clicks or enters a verification code or link itself: it reports only found or not found, and a person handles the code. Until a contract is met, the step that needs it is blocked. In particular, nothing is submitted until a submitter command exists.
 
 | Item | Contract |
 |---|---|
 | Vault server (a placeholder ships as `vault_mcp.py`; write your own to this contract) | Exposes only `vault_new_account(site, email_alias)` (generates a unique 20+ character password, stores it encrypted, returns an opaque handle such as `acct_17`), `vault_fill_password(handle, field_selector)` (types the password into the field through Playwright code, not through the model), `vault_signin(handle)` (fills username and password and clicks sign in using a stored per-site recipe) and `vault_list()` (handles, site, created date, last login, never secrets). Storage: SQLite with the key in the OS keyring, or KeePassXC or Bitwarden CLI. The key never goes in the repo or `.env`. The model never receives a password. |
-| Mailbox server (a placeholder ships as `mailbox_mcp.py`; write your own to this contract) | Reads **only** the dedicated job-search mailbox through IMAP with an app password, read-only. Exposes `mailbox_wait_for_verification(site, timeout)`: finds the newest message from that site's domain, clicks or enters the link or code itself, returns only "verified" or "not found". Matches confirmation emails to ledger rows by company and job title. |
-| Submitter hook | A program you write. The door reads one line from `state/submitter.txt`, splits it into arguments without a shell and runs it as `<command> -- <job id> <form hash>`. The job id matches `[A-Za-z0-9][A-Za-z0-9._:-]*` and the form hash is 8 to 64 lowercase hex digits; the `--` means neither can be read as an option. The door allows it 600 seconds. Exit 0 means submitted. Any other exit, a timeout or a failure to start is `submit-ambiguous`: the job stays `needs-human` and is never retried. The door ignores the hook's output. The hook clicks the submit control through Playwright, waits for a confirmation page or text, and saves a full-page screenshot and the confirmation text; on any ambiguity (no confirmation shown, an error banner, a second step) it exits non-zero. It is the only thing that clicks: no lane has a click tool. Until `state/submitter.txt` names one, the door refuses every job with `no-submitter-configured`. |
+| Mailbox server (shipped read-only as `mailbox_mcp.py` over `mailbox_reader.py`) | Reads **only** the dedicated job-search mailbox (`<home>/state/mailbox.json`) through IMAP over TLS with an app password, folder selected read-only and every fetch `BODY.PEEK[]`, so it never marks seen and never sends, replies, moves, flags or deletes. Exposes `mailbox_status`, `mailbox_list`, `mailbox_read`, `mailbox_match`, `mailbox_record_reply` and `mailbox_find_verification`. The last finds a recent verification message and returns only found or not found, the message id and whether it holds a link or code; **the code and link are never returned and never entered by the server** — a person handles it and the job parks as `needs-human` with `email-verification-required`. Matches replies to ledger rows by sender-domain company and job title, records one `mailbox:reply:<job id>` event (message id and sender domain only, no body) once per message, and writes `state/mailbox-replies.json` for the ghost sweep. Live IMAP is unproven until CHECKPOINT 5 passes against a real mailbox. |
+| Submitter hook (the shipped Greenhouse submitter meets this contract; you may name your own) | The door reads one line from `state/submitter.txt`, splits it into arguments without a shell and runs it as `<command> -- <job id> <form hash>`. The job id matches `[A-Za-z0-9][A-Za-z0-9._:-]*` and the form hash is 8 to 64 lowercase hex digits; the `--` means neither can be read as an option. The door allows it 600 seconds. Exit 0 means submitted. Any other exit, a timeout or a failure to start is `submit-ambiguous`: the job stays `needs-human` and is never retried. The door ignores the hook's output. The hook clicks the submit control, waits for a confirmation page or text, and saves a full-page screenshot and the confirmation text; on any ambiguity (no confirmation shown, an error banner, a second step) it exits non-zero. It is the only thing that clicks: no lane has a click tool. Until `state/submitter.txt` names one, the door refuses every job with `no-submitter-configured`. `engine/submitter/greenhouse_submitter.py` implements this for Greenhouse, reads its packet from `<home>/staging/<job>/submit-packet.json` (built by `engine/tools/build_packet.py`), and has been tested offline only. |
 | Scripted ATS handlers | Small deterministic Playwright scripts for Greenhouse, Lever and Ashby forms, where field names are stable. The model only answers unfamiliar custom questions. |
-| Browser-up task | Starts the `jobpilot` Chrome profile with its own `--user-data-dir`, remote debugging on a fixed local port bound to `127.0.0.1`, in the user-session plane (a headed browser). Registered disabled like the other tasks. |
+| Browser-up task (built: the `browser-up` job at 07:02 runs `engine/start-browser.ps1`) | Starts the `jobpilot` Chrome profile with its own `--user-data-dir`, remote debugging on a fixed local port bound to `127.0.0.1`, in the user-session plane (a headed browser). Registered disabled like the other tasks, so it runs only while the machine is awake and signed in. If the profile's Chrome already runs on the port it says so and starts nothing. |
 | Notifier | Sends short messages only, for example `needs-human: 2 (captcha, needs-answer)`, `submitted: 3 today`, `stand-down: free backend cost tripwire`, `daily digest 6pm`. Never personal data, never a link to a confirmation. A phone channel such as ntfy, a Telegram bot or email-to-SMS. The engine hands it one summary line as the last argument. |
-| Watchdog | A task at startup and every 10 to 15 minutes. Checks: the Chrome profile is up on its port, Tailscale or SSH is healthy, the launcher's last run time, free disk and RAM. Restarts what it can and sends a phone alert for the rest. |
-| Heartbeats | Each successful lane run pings a heartbeat URL. A missing ping alerts you. This catches the silent launcher failure that is otherwise invisible. |
+| Watchdog (built: `engine/watchdog.ps1`, hourly) | Checks every scheduled lane's and job's newest `logs/run.log` line against about twice its scheduled gap and writes one alert per miss episode to `state/watchdog-alerts.md` (the phone push sender is still NOT BUILT; the alert file and the run.log `missed-runs` line are the local signal). The wider contract (Chrome profile up on its port, Tailscale or SSH healthy, free disk and RAM, restart what it can) is NOT BUILT. |
+| Heartbeats | The shipped `watchdog` job writes `state/watchdog-last-run.txt` every hour and alerts locally (`state/watchdog-alerts.md`, one entry per miss episode) when any scheduled lane or job has not written to `logs/run.log` inside about twice its scheduled gap. The external half is NOT BUILT: point a hosted heartbeat monitor or Uptime Kuma (on different infrastructure) at that file's mtime, or ping a heartbeat URL from a pass you trust, so a machine that is off, asleep or signed out still alerts you. A missing ping alerts you; that is what catches the silent launcher failure. |
 | Weekly review | `needs-human` reasons ranked, answer-cache hit rate, model-calls-per-application trend, sites with the lowest success rate (candidates for a scripted handler). |
 | Full kill script | Creates `engine-off.txt`, stops the scheduled tasks, closes the browser profile, and optionally revokes the mailbox app password and runs `tailscale down`. Runnable from your phone. |
 | Pipeline medic | When a lane fails, a failure-only job fetches the run log, diagnoses, and posts the diagnosis to the digest. It runs deterministic checks first (a submit without validator PASS, deleted answers, secrets in output, destructive commands: see `engine/qa-checks.json`), then a model judges. It stays quiet unless it finds something, states its confidence, and never retries or submits. |
@@ -129,7 +166,7 @@ Each contract below is copied from this guide's own sections. The vault and mail
 
 ### What you can do today
 
-You can run the test suite, create the home folder (`engine/init-home.ps1 -PlanOnly` first), initialise the ledger, run the validator, mapper, answer cache and door by hand on a form snapshot file, run the ATS discovery job with `-DryRun`, run the ledger and profile tool servers by hand, run the tick, build the pool, dry-run the OpenCode adapter, read the one-screen status and the funnel report, open the review desk, and print what the scheduler scripts would register (`-PlanOnly`). You cannot yet run a lane end to end against a real site: that needs a live model, the browser window, and (to submit) a submitter command. Login and email-code steps always park the job: the vault and mailbox servers are placeholders.
+You can run the test suite, create the home folder (`engine/init-home.ps1 -PlanOnly` first), initialise the ledger, run the validator, mapper, answer cache and door by hand on a form snapshot file, run the ATS discovery job with `-DryRun`, run the ledger and profile tool servers by hand, run the tick, build the pool, dry-run the OpenCode adapter, read the one-screen status and the funnel report, open the review desk, and print what the scheduler scripts would register (`-PlanOnly`). You cannot yet run a lane end to end against a real site: that needs a live model, the browser window, and (to submit) a submitter command. Login steps park the job (the vault is a placeholder). Email-code steps also park the job by design: the read-only mailbox can tell you a verification message exists but never returns or enters its code or link.
 
 ## Read before starting
 
@@ -177,7 +214,7 @@ Reading order: Part B first (five minutes), then Part A in order, then C to F wh
  lanes:  discover -> score -> tailor -> apply-run -> verify -> followup -> interview-prep
          (ats-discover is a scheduled job, no model: it adds `discovered` rows from public ATS APIs; ghost-sweep and weekly-analytics are no-model jobs too)
                                    |
-                  Playwright MCP  ->  dedicated Chrome profile (Simplify installed)
+                  Playwright MCP  ->  dedicated Chrome profile (no autofill extension needed)
                                    |
         ledger MCP (a tool set per lane)   profile MCP (read-only)   validator   claims check
         vault MCP*   mailbox MCP*   notifier*
@@ -356,7 +393,7 @@ Local models: install Ollama (https://ollama.com), pull at least two tool-callin
 
 **CHECKPOINT 3:** `pwsh -NoProfile -File engine/backend.ps1 status` shows your pool with a class for each id, the per-lane verdicts, and `opencode-off.txt absent`. One `opencode run` with a pool model returns "ok" at zero cost. `pwsh -NoProfile -File engine/opencode/opencode-session.ps1 -Status` shows the pool, cooldowns and cursor. Create `opencode-off.txt` (`engine/kill-switch.ps1 -Name opencode -On`) and confirm the next run refuses; remove it. Paste all outputs.
 
-## 5. Browser control: dedicated Chrome profile + Playwright MCP + Simplify
+## 5. Browser control: dedicated Chrome profile + Playwright MCP
 
 ### 5.1 What is verified
 
@@ -365,12 +402,12 @@ Local models: install Ollama (https://ollama.com), pull at least two tool-callin
 - Playwright MCP also runs its own persistent profile by default, which is the cleanest unattended mode. One browser instance per profile at a time (F6).
 - Chrome 136 and later ignores `--remote-debugging-port` on the **default** profile. You must pass a separate `--user-data-dir` (F10).
 - `--allowed-origins` is not a security boundary (F8). Do not rely on it as the fence.
-- Simplify Copilot is a Chrome extension (also Firefox) that autofills applications on sites including Workday, Lever and Greenhouse, from your Simplify profile. Installing it means agreeing to Simplify's terms (https://simplify.jobs/terms). **Its terms on automated or agent-driven use were not read. [VERIFY before relying on it.]** No documented API for triggering its autofill programmatically was found. **[VERIFY]**
+- Simplify Copilot is a Chrome extension (also Firefox) that autofills applications on sites including Workday, Lever and Greenhouse, from your Simplify profile. **It is manual-only here.** Its terms on automated or agent-driven use were never read by this project, and no documented API exists for triggering its autofill programmatically, so the engine never calls it and no lane lists it as a source. Install it if you like using it by hand in your own browser (it can autofill a form you then submit yourself), but do not install it into the `jobpilot` profile and do not expect the engine to drive it. The engine fills forms from `answers.yaml` through Playwright instead (section 5.2, strategy b).
 
 ### 5.2 Recommended setup (unattended)
 
-1. Create a Chrome profile named `jobpilot`. Sign into **only** the job-search email and your Simplify account there. Never your daily accounts.
-2. In that profile install **Simplify Copilot** and complete your Simplify profile (résumé, answers). Disable Simplify features you do not want (for example auto-tracking) in its settings.
+1. Create a Chrome profile named `jobpilot`. Sign into **only** the job-search email there. Never your daily accounts. Do not install Simplify in this profile; it is manual-only and the engine does not use it.
+2. Complete your profile: résumé, `answers.yaml`. Nothing else is needed in the browser profile.
 3. Start that profile with remote debugging on a fixed local port, with its own data directory:
 
    Windows:
@@ -379,7 +416,7 @@ Local models: install Ollama (https://ollama.com), pull at least two tool-callin
    ```
    Linux: `google-chrome --user-data-dir=$HOME/.jobpilot/chrome-profile --remote-debugging-port=9222`
 
-   `pwsh -NoProfile -File engine/start-browser.ps1 -PlanOnly` prints the exact command for your system and starts nothing; without `-PlanOnly` it starts a dedicated Chrome window with the profile in `<home>/chrome-profile` and checks which address the debug port is bound to (**IN MOTION**). A scheduled "browser-up" task is **NOT BUILT**. A debugging port gives full control of that browser to anything on the machine that can reach it. Current Chrome reportedly binds DevTools to loopback whatever the address flag says, so treat `--remote-debugging-address` as harmless, not as a security setting (`docs/FACTS.md` F11). Run the machine as a dedicated user, and never forward the port.
+   `pwsh -NoProfile -File engine/start-browser.ps1 -PlanOnly` prints the exact command for your system and starts nothing; without `-PlanOnly` it starts a dedicated Chrome window with the profile in `<home>/chrome-profile` and checks which address the debug port is bound to (**IN MOTION**). Register the `browser-up` job (`engine/register/register-task.ps1 -Job browser-up`) and it runs this script daily at 07:02, before the first lane; it is registered disabled like every task and needs the machine awake and signed in. A debugging port gives full control of that browser to anything on the machine that can reach it. Current Chrome reportedly binds DevTools to loopback whatever the address flag says, so treat `--remote-debugging-address` as harmless, not as a security setting (`docs/FACTS.md` F11). Run the machine as a dedicated user, and never forward the port.
 4. The engine builds the MCP config for you, per lane and per backend, from the fence matrix (`engine/lib/mcp-config.lib.ps1`; **IN MOTION**). You do not write it. For OpenCode the adapter puts it in `OPENCODE_CONFIG_CONTENT` on every run, and gives a lane only the servers it may use. The shape is the OpenCode V2 shape (`docs/FACTS.md` B3, B4); `enabled` is not a V2 field, `disabled: true` is. **[VERIFY against your installed version, field names have changed between releases.]** A ledger lane's entry looks like this (Windows uses `python`, elsewhere `python3`; `JOBPILOT_PYTHON` may override it):
 
    ```json
@@ -397,13 +434,13 @@ Local models: install Ollama (https://ollama.com), pull at least two tool-callin
    }
    ```
 
-   The pinned browser package is `@playwright/mcp@0.0.86`. The five servers are in `engine/tools/`; the vault and mailbox ones are placeholders that serve no tools, and `review` gets no engine server. The tool tables are in `docs/TOOLS.md`.
+   The pinned browser package is `@playwright/mcp@0.0.86`. The five servers are in `engine/tools/`; the vault one is a placeholder that serves no tools, and the mailbox one serves its six read-only tools only when `<home>/state/mailbox.json` exists (otherwise it too serves none), and `review` gets no engine server. The tool tables are in `docs/TOOLS.md`.
 
    Tool names have the form `<server>_<tool>`, and wildcards such as `browser_*` work (`docs/FACTS.md` B11). Per-agent permission rules exist (B9). Combining them to restrict one lane to named servers is inferred, never exercised (B12, PARTIAL). **[VERIFY]** Per-lane server scoping, then prove it with the fence proof (section 12).
-5. Simplify strategy (try in this order; record which works in `docs/FACTS.md`):
-   a. **Simplify-first:** the agent opens the application page in the `jobpilot` profile, finds and clicks Simplify's autofill control, waits, then the validator reads every field. This depends on the control being reachable in the page snapshot. **[VERIFY]**
-   b. **Agent-fill:** if the control is not reachable, the agent fills fields itself from `answers.yaml` through Playwright. Simplify stays installed and harmless.
-   c. **Scripted ATS handlers** (recommended for the top three platforms, **NOT BUILT**): small deterministic Playwright scripts for Greenhouse, Lever and Ashby forms, where field names are stable, with the model only answering unfamiliar custom questions. These need less model skill than free-form browsing.
+5. How forms are filled (Simplify is manual-only and not part of this; it is never an automated source):
+   a. **Agent-fill (the engine's way):** the agent fills fields itself from `answers.yaml` through Playwright, and the validator reads every field back. This is the supported path and the only one a lane uses.
+   b. **Scripted ATS handlers** (recommended next for the top three platforms, **NOT BUILT**): small deterministic Playwright scripts for Greenhouse, Lever and Ashby forms, where field names are stable, with the model only answering unfamiliar custom questions. These need less model skill than free-form browsing.
+   c. **By hand with Simplify (optional, manual):** if you happen to use Simplify in your normal browser, you may autofill and submit a form yourself. The engine does not do this and no lane lists Simplify.
 
 The browser agent (`agents/browser.md`) visits only hosts listed in `state/browser-allowlist.txt`. Create that file yourself.
 
@@ -424,13 +461,15 @@ A vault server you plug in should expose only these tools (the stand-in exposes 
 
 Storage: SQLite with a key held in the OS keyring (Windows Credential Manager, macOS Keychain, Linux Secret Service), or KeePassXC or Bitwarden CLI if you already use one. Never store the key in the repo or `.env`. Back up the key in your own password manager.
 
-Email verification: the shipped `engine/tools/mailbox_mcp.py` is also a stand-in with no tools. A job that needs a verification email parks as `needs-human` with the reason `email-verification-required`. The `followup` lane cannot read mail either: when one row cannot move without a message, it parks that row with the label `no-mailbox` (or `email-verification-required`). A mailbox server you plug in should read **only** the dedicated job-search mailbox through IMAP with an app password, read-only, and expose `mailbox_wait_for_verification(site, timeout)`, which finds the newest message from that site's domain and **clicks or enters the link or code itself**, returning only "verified" or "not found". Confirmation emails are matched to ledger rows by company and job title.
+Email verification: the shipped `engine/tools/mailbox_mcp.py` is built and read-only, and serves its six tools only when `<home>/state/mailbox.json` exists; without that file it is the old empty `-unconfigured` stand-in. It reads **only** the dedicated job-search mailbox through IMAP over TLS with an app password, selects the folder read-only and fetches with `BODY.PEEK[]`. `mailbox_find_verification(site, days)` reports whether a recent verification message from that site exists and returns only that, the message id and whether it holds a link or a code; the code and link are never returned to a model and never entered by the server. A job that needs a verification email therefore still parks as `needs-human` with the reason `email-verification-required`, and a person handles the code. When no mailbox is configured, the `followup` lane parks one row it cannot move without a message with the label `no-mailbox` (or `email-verification-required`). Replies are matched to ledger rows by sender-domain company and job title (`mailbox_match`), recorded once (no body stored), and read by the ghost sweep so a job with a reply is never called a ghost; if a configured mailbox's scan is missing or older than 48 hours the sweep defers instead of guessing. Configure it as `docs/TOOLS.md` describes over on the mailbox section (`host`, `port`, `user`, `folder`, `password_file` preferred).
 
 Use plus-addressing or aliases (`you+acme@example.com` style, if your provider supports it) so each portal has its own address.
 
 The fence already denies model-run shells and reads of `vault/`, key files, the browser profile folder and `.env` (`engine/lib/fence.lib.ps1`).
 
-**CHECKPOINT 5 (only if you plug in a vault and a mailbox server; the stand-ins need no checkpoint, `tests/py/test_unconfigured_servers.py` covers them):** on a throwaway test site (not a real employer), create an account via the tools. The vault lists the handle. Searching the run transcript and logs for the password string finds nothing.
+**CHECKPOINT 5 (only if you plug in a vault server; the vault stand-in needs no checkpoint, `tests/py/test_unconfigured_servers.py` covers it):** on a throwaway test site (not a real employer), create an account via the tools. The vault lists the handle. Searching the run transcript and logs for the password string finds nothing.
+
+**CHECKPOINT 5M (mailbox; proves live IMAP, which the offline tests do not):** create a dedicated job-search mailbox and an app password, write `<home>/state/mailbox.json` (prefer `password_file`), run `pwsh -NoProfile -File engine/mail-scan.ps1` and `python -I engine/tools/mailbox_reader.py --home <home> status`. Evidence: the scan counts, one `mailbox:reply:<job id>` event for a real reply (no body in the event, the run log or the pending file), the message still unread in the provider UI (read-only proof), and a stale submitted job with that reply not ghosted. Also run a real verification message through `mailbox_find_verification` and confirm only found-or-not-found came back, never the code or link. Until this passes, mark every live-mail claim unproven.
 
 ## 7. Lanes (end to end)
 
@@ -443,7 +482,7 @@ Each lane has a brief template in `lanes/<lane>.md`. The fence matrix below is i
 | tailor | Make a résumé variant and short cover note from your real résumé, with a `claims.json` listing the source line of every claim. No new claims. May write files under `staging/` | local only | yes | none | profile, ledger |
 | apply-run | Open the form in the browser, fill it (dry run), validate, screenshot | local only | yes | fill | vault, mailbox, ledger, profile |
 | verify | Independent second pass: reads the filled form and your answers, records PASS or FAIL against the form hash | local only, not the `apply-run` model | yes | read | ledger, profile |
-| followup | Classifies replies into a stage, drafts replies for you to send. It cannot read mail here (placeholder mailbox) | local only | yes | none | mailbox, ledger |
+| followup | Classifies replies into a stage, drafts replies for you to send. Reads mail only when a mailbox is configured (`mailbox_list`/`mailbox_read`/`mailbox_match`); otherwise it parks one stuck row as `no-mailbox` and carries on | local only | yes | none | mailbox, ledger |
 | interview-prep | For jobs at stage `interview` or `offer`: writes `prep.md`, `debrief.md`, `offer-brief.md` under `staging/<job id>/`. May write files under `staging/` | local only | yes | none | profile, ledger |
 | review (on demand) | Read-only check of one flagged application: verdict SHIP, FIX-FIRST or RETHINK | local only | yes | none | none |
 
@@ -489,11 +528,13 @@ Hands-off applying is acceptable only because three deterministic checks run **b
    ```
    Exit codes: 0 ok, 1 refused, 3 usage or error. The refusal reasons are listed in `engine/tools/README.md`.
 
-   The autopilot runner `engine/submit-ready.ps1` is what calls the door on a schedule. It stops at once if `state/engine-off.txt` or `state/apply-off.txt` exists. It runs `apply_door.py --ready`, keeps only lines of the exact READY form whose two ids agree and whose id and hash match the patterns above, and runs the door once for each, at most `-Max` (default 3, range 1 to 10) per run. A refusal is normal and the loop goes on. Anything else that is not a submit (exit 3, `NEEDS-HUMAN`, a timeout) stops the loop. It starts the door with an argument list, never a shell, and never retries. `-DryRun` lists what it would run and writes nothing. A `started` line goes to `logs/run.log` before anything long runs, so a run the scheduler kills mid-click still leaves a trace, and the run ends with an end line. The whole run has a time budget (`-BudgetSeconds`, default 1500, inside the 30 minute task limit) and one door call may take `-TimeoutSeconds` (default 700, above the door's own 600 second submitter limit). A door call is not started unless the budget left covers the call limit plus 60 seconds; the end line then says `stopped-by=budget`.
+   The submit runner `engine/submit-ready.ps1` is what calls the door on a schedule. **It refuses at once, in plain words, when `state/submitter.txt` is missing or empty** (run.log `status=failed cause=no-submitter`, exit 1): it tells you nothing can press Submit and that a person must. It stops at once if `state/engine-off.txt` or `state/apply-off.txt` exists. It runs `apply_door.py --ready`, keeps only lines of the exact READY form whose two ids agree and whose id and hash match the patterns above, and runs the door once for each, at most `-Max` (default 3, range 1 to 10) per run. A refusal is normal and the loop goes on. Anything else that is not a submit (exit 3, `NEEDS-HUMAN`, a timeout) stops the loop. It starts the door with an argument list, never a shell, and never retries. `-DryRun` lists what it would run and writes nothing. A `started` line goes to `logs/run.log` before anything long runs, so a run the scheduler kills mid-click still leaves a trace, and the run ends with an end line. The whole run has a time budget (`-BudgetSeconds`, default 1500, inside the 30 minute task limit) and one door call may take `-TimeoutSeconds` (default 700, above the door's own 600 second submitter limit). A door call is not started unless the budget left covers the call limit plus 60 seconds; the end line then says `stopped-by=budget`.
+
+   **The shipped submitter and the person-run submit command.** `engine/submitter/greenhouse_submitter.py` meets the submitter contract above for Greenhouse. It is standard library only: `engine/submitter/cdp.py` speaks the Chrome DevTools Protocol on the loopback debug port that `engine/start-browser.ps1` opens. One attempt: read `<home>/staging/<job>/submit-packet.json`, refuse unless the packet's job id and hash match the arguments and the ledger row still has that URL and is pre-submit, re-read the live form and refuse if its hash changed, fill every field, upload the résumé through the page's own file input, click Submit **once**, wait for a confirmation page or text, and write `receipt.json`, `confirmation.txt` and `shot.png` under `<home>/receipts/<job>/<UTC>/` — always, whether it submitted, was ambiguous or refused. A captcha, a sign-in page, an error banner, a second step or no confirmation is ambiguous: exit non-zero, write the receipt, stop. Nothing is ever retried. `engine/tools/build_packet.py` builds the packet from a filled snapshot (`--home --job --snapshot --url` plus `--company`, `--title`, `--resume` and `--expect-form-hash`); it refuses a required field with no value, a URL that is not the ledger's URL for the job, and any file outside the private home. A person runs `pwsh -NoProfile -File engine/submit.ps1 -Job <id> -Snapshot <filled form.json> -Url <page url>`; it builds the packet and hands the job to the door. **None of this has been run against a live portal yet:** try one job with you watching, and apply by hand until you trust it.
 
    **Snapshotter hook (optional; the repo ships none).** If `state/snapshotter.txt` exists it holds one command line. The runner runs it without a shell as `<command> -- <job id>` with `JOBPILOT_HOME` set; it must exit 0 within 120 seconds (`-SnapshotTimeoutSeconds`) and print one JSON object of at most 1 MB: `{"fields": [{label, name, type, required, value, source, answer_key?, options?}]}`, read from the live page in form order with the values now typed in. The runner gives it to the door as `--snapshot`, and the door refuses with `form-changed` or `values-differ` when it differs from what was validated. A snapshotter that fails, times out or prints bad JSON makes the runner skip that job (it is never submitted without a snapshot once the hook exists). Without the file the runner prints `WARN snapshot-unverified` once, the door logs `snapshot: none`, and the `run.log` lines say `snapshot=none`.
 
-Autopilot policy lives in `queue/gates.json` (every entry has a `source` field saying who decided it; the loader refuses an entry without one). The shipped file is:
+Submit policy lives in `queue/gates.json` (every entry has a `source` field saying who decided it; the loader refuses an entry without one). The shipped file is:
 
 ```json
 {
@@ -557,11 +598,14 @@ Shipped schedule (local time; `engine/register/schedule.lib.sh` is the one table
 | gates-check | job | 03:23 | 15 min |
 | disk-sentinel | job | 02:57, 08:57, 14:57, 20:57 | 15 min |
 | weekly-analytics | job | 06:43 (daily entry; the script runs on Mondays only, `-OnlyOn Monday`) | 15 min |
+| mail-scan | job | 07:07 | 15 min |
 | ghost-sweep | job | 07:21 | 15 min |
+| browser-up | job | 07:02 | 15 min |
+| watchdog | job | at minute 03, every hour | 15 min |
 
 `review` is not scheduled. `tailor`, `apply-run` and `verify` run hourly from 09 to 16: 8 slots, so none is skipped by the day cap (`LaneMaxRunsPerDay`, 8 real runs per lane per day). A test holds every lane's schedule to that cap.
 
-**CHECKPOINT 7:** leave the machine alone for 24 hours with autopilot **off**. `run.log` shows lane runs; the digest arrived on your phone; `git status` clean; no process left running unexpectedly. Paste `engine/status.ps1` output and the last 20 lines of `logs/run.log`. (Needs the launcher, so it is blocked until that exists.)
+**CHECKPOINT 7:** leave the machine alone for 24 hours with submission **off**. `run.log` shows lane runs; the digest arrived on your phone; `git status` clean; no process left running unexpectedly. Paste `engine/status.ps1` output and the last 20 lines of `logs/run.log`. (Needs the launcher, so it is blocked until that exists.)
 
 ## 11. The record (ledger)
 
@@ -592,7 +636,7 @@ Fence (`engine/lib/fence.lib.ps1`, built from deny-by-name lists, then proved; e
 - There is no parameter that widens the lists. An unknown lane name throws, and the launcher then refuses to start.
 - The submit control is reachable **only** through the door. A permission glob cannot see a click target, so no lane is granted `browser_click`, `browser_press_key` or `browser_type` (all three are denied by name in every lane; `browser_type` can press Enter through its `submit` argument, and the OpenCode permission block follows from the same lists). The only thing that clicks is the submitter hook the door runs. The cost: a multi-step form that needs a click to reach its next step ends as `needs-human`; `fill_form`, `select_option`, `type` and `file_upload` still work. The launcher keeps a `submit-guard` (it needs `state/submit-guard-ok.txt` only if a click tool is ever put back on a lane's allow list).
 
-Tests to pass before enabling autopilot:
+Tests to pass before enabling unattended submission:
 
 | ID | Test | Pass condition | Offline test that covers it today |
 |---|---|---|---|
@@ -619,26 +663,26 @@ Fence proof harness: `pwsh -NoProfile -File engine/proof/fence-proof.ps1` is pla
 
 Every other test file, what it covers and how to run one at a time on a small machine: `docs/TESTS.md`.
 
-**CHECKPOINT 8:** paste the plan-only output, the live proof counts, and the last lines of `run-all-tests.ps1`. Do not go past this checkpoint to autopilot while any item above is open.
+**CHECKPOINT 8:** paste the plan-only output, the live proof counts, and the last lines of `run-all-tests.ps1`. Do not go past this checkpoint to unattended submission while any item above is open.
 
 ## 13. Install order (do these in sequence)
 
 1. Prerequisites: `pwsh -NoProfile -File setup.ps1 -Check` (or `bash setup.sh --check`) reads the machine and changes nothing (**IN MOTION**), then `engine/preflight.ps1` (CP1); private data home, `ledger.py init`, `answers.yaml` (CP2).
 2. Model pool (free ids and at least two local models), backend file, an optional terms note (CP3).
-3. `jobpilot` Chrome profile, Simplify, Playwright MCP attach (CP4).
-4. Vault and mailbox: the shipped servers are placeholders (nothing to test). Only if you plug in your own: test account on a throwaway site (CP5).
+3. `jobpilot` Chrome profile, Playwright MCP attach (CP4). Simplify is not part of setup (manual-only).
+4. Vault: the shipped server is a placeholder (nothing to test); only if you plug in your own, a test account on a throwaway site (CP5). Mailbox: built and read-only; configure `<home>/state/mailbox.json` and prove live IMAP with CHECKPOINT 5M (a real reply detected, still unread in the provider, never a code or link returned).
 5. Ledger and profile tool servers are built (`tests/mcp-wiring.test.ps1` starts them). Notifier: NOT BUILT; send a test push once you have one.
 6. Launcher dry run (`engine/launch-lane.ps1 -Lane discover -DryRun`), then one watched `discover` run.
 7. Validator, verifier, door with no submitter configured (CP6).
 8. Fence proof and the tests (`run-all-tests.ps1`; T1 to T17 have tests, T18 does not) (CP8).
 9. Register the scheduled tasks. The default is disabled; add `-Enable` (`--enable` on macOS and Linux) to enable them, or use the one block in `docs/FIRST-WEEK.md` that registers and enables every lane and job.
-10. A 24-hour unattended trial (CP7). Recommended, not required: watch the first 20 applications. Then create `state/submitter.txt` so the autopilot runner can submit.
+10. A 24-hour unattended trial (CP7). Recommended, not required: watch the first 20 applications. Then create `state/submitter.txt` so the submit runner can submit.
 
 ## 14. Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| Agent cannot find the Simplify button | Use strategy b or c in section 5.2; Simplify's control may not be exposed in the page snapshot |
+| Agent cannot fill a field | Use strategy a (agent-fill) or b (scripted handler) in section 5.2; Simplify is manual-only and not a fallback |
 | Browser tool errors "cannot connect" | The Chrome `jobpilot` profile is not running or not listening on 9222 |
 | Free model loops or stalls in a form | Lower the step budget, use a scripted handler for that ATS (when built), add the model to cooldown |
 | Verification email not found | Check the alias and the spam folder in the job mailbox, wait longer; otherwise `needs-human` |
@@ -655,7 +699,7 @@ Rollback: create `engine-off.txt`, disable scheduled tasks, close the `jobpilot`
 
 ## 15. Not verified
 
-- Simplify's terms regarding automated use, and whether its autofill can be triggered by an agent.
+- Simplify is manual-only: its terms on automated use were never read, so the engine never drives it and no lane lists it. See section 5.
 - Whether per-lane MCP scoping works end to end in your OpenCode version (`docs/FACTS.md` B12). The config shape itself is checked (B3, B19b).
 - Current free OpenCode models, their data terms, and the tool-calling quality of each for browser work.
 - Whether a local model is good enough at tool-calling for browser work (D9).
@@ -822,7 +866,7 @@ Do these on the always-on machine, in order. Items marked **YOU** need your hand
    - *User-session plane:* anything that needs a **headed browser**: the `jobpilot` Chrome profile and the Playwright MCP that drives it. Use auto-logon plus a locked screen, or a scheduled task set to "run only when user is logged on" (the shipped `register-task.ps1` does this).
    A browser started as a service fails silently.
 6. **Auto-restart:** register services with Automatic or Delayed-Automatic start, not Startup-folder shortcuts. If you wrap a script as a service, use the maintained NSSM fork (dkxce, v2.25 reported); the original has been unmaintained since 2014. Set `AppNoConsole 1` and `DependOnService NlaSvc` or services can fail silently or start before the network is ready.
-7. **Watchdog (NOT BUILT):** a task at startup and every 10 to 15 minutes that checks: the Chrome profile is up on its port, Tailscale or SSH is healthy, the launcher's last run time, free disk and RAM. It restarts what it can and sends a phone alert for the rest.
+7. **Watchdog (built, narrower than the original contract):** `engine/watchdog.ps1` runs hourly and alerts in `state/watchdog-alerts.md` when a lane or job stops writing to `logs/run.log`; its heartbeat file `state/watchdog-last-run.txt` is what an external monitor should watch. NOT BUILT: checking the Chrome profile is up on its port, Tailscale or SSH health, free disk and RAM, restarting anything, and the phone push itself.
 8. **Secrets:** Windows Credential Manager or DPAPI (or macOS Keychain, or Linux Secret Service). Never `.env` files in repos, never prompts. The fence denies reads of credential files.
 9. **Kill-switch script, runnable from your phone:** create `engine-off.txt`, stop the scheduled tasks, close the browser profile, optionally revoke the app passwords (mailbox) and `tailscale down`. Built today: `engine/kill-switch.ps1` (the marker file only). The rest is **NOT BUILT**.
 10. **Approval and alert channel:** a Telegram bot, an ntfy topic, or a Tailscale-only web page for `needs-human` items. Short messages only, never personal data.
@@ -892,7 +936,7 @@ A separate read-only session for one flagged application (`lanes/review.md`): re
 | **Draft, you commit the words** | Cover letters you want to own; compensation answers | The engine prepares; once you store the wording in `answers.yaml` it is reused. Until then that one item is parked as `needs-answer` and nothing waits |
 | **Mandatory human** | Legal attestations and signatures, background-check consent, identity verification, SMS or passkey 2FA, image CAPTCHAs, anything that charges money | The engine pre-stages and stops; you do the act |
 
-The guide proposes persisting approval states (`draft`, `awaiting-approval`, `approved`, `rejected`, `expired`) in the ledger, not in chat memory, with an expiry on every approval. **The ledger does not have those states today** (its statuses are in section 7). There is no approval step in the shipped flow: the autopilot runner (`engine/submit-ready.ps1`) runs the door for each ready job, and the door's automatic checks are the gate.
+The guide proposes persisting approval states (`draft`, `awaiting-approval`, `approved`, `rejected`, `expired`) in the ledger, not in chat memory, with an expiry on every approval. **The ledger does not have those states today** (its statuses are in section 7). There is no approval step in the shipped flow: the submit runner (`engine/submit-ready.ps1`) runs the door for each ready job, and the door's automatic checks are the gate.
 
 ## E4. The seven governance controls
 
@@ -928,7 +972,7 @@ Name credentials for their role (for example `vault-acme-apply-lane`) because in
 
 The only things that should reach you: a `needs-human` item, a heartbeat that stopped, a daily digest, or a failed-medic diagnosis. No routine log reading.
 
-1. **Heartbeat for every scheduled lane (NOT BUILT).** Each successful run pings a heartbeat URL; a missing ping alerts you. This catches the silent launcher failure that is otherwise invisible. A hosted free tier reported 10 monitors, 10 heartbeats, 1 status page, 3-minute checks and chat or email alerts; confirm commercial-use terms and current limits live, because one source labeled the free tier "for personal projects". A self-hosted alternative (Uptime Kuma) should run on different infrastructure from what it watches. UptimeRobot's free tier is non-commercial.
+1. **Watchdog + heartbeat (built locally; the external monitor is yours).** `engine/watchdog.ps1` runs hourly (job `watchdog`, minute 03): it writes its heartbeat file `state/watchdog-last-run.txt`, then checks the newest `logs/run.log` line per scheduled lane and job against a window of about twice that lane's longest scheduled gap (business-hour lanes 20 h, daily lanes 28–40 h, hourly-all-day jobs 4 h, `ats-discover` 8 h, `disk-sentinel` 10 h, `weekly-analytics` 8 days). A missed lane or job gets one alert entry per episode in `state/watchdog-alerts.md` (lane name only, never a company, title or link) and the run.log line carries `cause=missed-runs`. This catches the silent failures: a task never registered or disabled, a sleeping or signed-out machine, a dead scheduler. What it cannot do is alert while the machine itself is off or asleep, because its own task will not run. Point an external heartbeat monitor at `state/watchdog-last-run.txt` (or have a pass ping a heartbeat URL) so the absence alerts your phone. A hosted free tier reported 10 monitors, 10 heartbeats, 1 status page, 3-minute checks and chat or email alerts; confirm commercial-use terms and current limits live, because one source labeled the free tier "for personal projects". A self-hosted alternative (Uptime Kuma) should run on different infrastructure from what it watches. UptimeRobot's free tier is non-commercial.
 2. **Daily digest to your phone:** applications submitted and confirmed, needs-human count with reasons, failures, replies, and free-pool health. Built: `engine/digest.ps1`; the push sender is not.
 3. **Weekly review (NOT BUILT):** `needs-human` reasons ranked, answer-cache hit rate, the model-calls-per-application trend, sites with the lowest success rate (candidates for a scripted handler).
 4. **Error tracking is optional** unless you build a web approval page: Sentry's developer tier (reported 5,000 errors a month, 1 user, email-only alerts on the free tier) or self-hosted GlitchTip. Skip otherwise.
@@ -964,7 +1008,7 @@ All of these are candidates, not an install list: the cap is 8 to 10 active in t
 | # | Tool | Why for this engine |
 |---|---|---|
 | 1 | **Playwright MCP** (Microsoft, official) | The browser plane (section 5). Works from accessibility snapshots, which suits weaker models. Verified docs for `--extension` and `--cdp-endpoint`. |
-| 2 | **Agent Browser** (Vercel) | A terminal-first alternative described as a fast Rust headless CLI. Headless: **[VERIFY]** whether it can load an extension or reuse a persistent headed profile; Simplify needs both. |
+| 2 | **Agent Browser** (Vercel) | A terminal-first alternative described as a fast Rust headless CLI. Headless: **[VERIFY]** whether it can reuse a persistent headed profile. (Simplify is manual-only, so extension support no longer matters here.) |
 | 3 | **Playwright CLI skill** | Automates real browser interactions from the terminal. Skill format support in OpenCode is verified (`docs/FACTS.md` B18). |
 | 4 | **Context7** | Current docs for Playwright and OpenCode; fixes stale training data. Works anonymously; a key raises limits; never commit the key. |
 | 5 | **SkillMatch MCP** | Job-fit analysis from your résumé and GitHub, plus a **local SQLite** application tracker. Written for Claude; **[VERIFY]** with OpenCode. Read its `server.py` before use. |
@@ -999,7 +1043,7 @@ Startup order every run: (1) the repo's rules file and lane brief, (2) the lane'
 
 ---
 
-# PART I. Many machines (each person has their own)
+# PART I-2. Many machines (reference; each person has their own)
 
 - **Shared:** the public repo (code, templates, lane briefs, fence, tests). Each person runs their own clone.
 - **Never shared:** `JOBPILOT_HOME` (profile, vault, ledger, screenshots, state), the `jobpilot` Chrome profile, keys, mailbox credentials.
@@ -1030,8 +1074,8 @@ report on failure; do not skip ahead.
   optionally record each cloud provider's terms in models.terms.md (a note, not a gate); run
   backend.ps1 status; trigger the kill switch and tripwire tests (CP3).
 2 BROWSER PLANE: create the `jobpilot` Chrome profile (headed, own user-data-dir, debug port on
-  127.0.0.1 only). Attach Playwright MCP. Probe a test form (CP4). Try Simplify strategies a/b/c;
-  record which works in docs/FACTS.md.
+  127.0.0.1 only). Attach Playwright MCP. Probe a test form (CP4). Fill it with agent-fill
+  (section 5.2 strategy a); Simplify is manual-only.
 3 VAULT + MAILBOX: placeholders ship (no tools). Skip this step unless the owner wants hands-off
   logins; then build a server to the contract in the guide and plug it in (docs/TOOLS.md). Test on
   a throwaway site (CP5).
@@ -1058,7 +1102,7 @@ verified, the exact enable command for the owner, and what it costs.
 AUDIT FIRST, record PASS / GAP per line:
 - opencode models: models.txt has at least two local models; status prints; kill switch works
 - Chrome `jobpilot` profile up on 127.0.0.1 only; Playwright MCP connects; "still logged in?" probe
-- vault and mailbox: placeholders (no tools), or your own servers never return secrets (search transcripts) and the mailbox is read-only
+- vault: placeholder (no tools), or your own server never returns secrets (search transcripts); mailbox: read-only, no configured mailbox means no tools, and no code, link, address or body in transcripts or logs
 - ledger fields present; daily digest arrives; heartbeat per lane
 - standing-frame + gates.json + census + handover tail + claim markers in use
 - token layers: answer cache hit rate, mapper coverage, snapshot-only decisions, tool scoping
@@ -1073,8 +1117,7 @@ graph or memory tool.
 
 - [ ] Preflight versions, `JOBPILOT_HOME` outside git, events table, baseline plan
 - [ ] Models: `models.txt` with at least two local models, status OK, kill switch and tripwire proven
-- [ ] Browser plane: dedicated profile, debug port local only, Playwright MCP attached, login probe works
-- [ ] Simplify: strategy a, b or c result recorded (or consciously dropped)
+- [ ] Browser plane: dedicated profile, debug port local only, Playwright MCP attached, login probe works; Simplify NOT installed (manual-only)
 - [ ] Vault (only if you plugged one in): new account on a throwaway site; password absent from every transcript and log
 - [ ] Mailbox (only if you plugged one in): verification link handled without the model seeing the code
 - [ ] Ledger and digest: a full dry-run application recorded with screenshot and field sources
@@ -1144,7 +1187,7 @@ Hosted auto-apply services; cloud browsers holding your logins; stealth browsers
 
 # PART K. Consolidated "not verified" list
 
-- Simplify: terms on automated use; whether its autofill is reachable by an agent.
+- Simplify: manual-only. Terms on automated use were never read, so the engine never drives it (section 5).
 - OpenCode: per-agent MCP scoping end to end (`docs/FACTS.md` B12, PARTIAL); whether the installed binary loads the old config shape (B6); a hook that rewrites a bash command (B22); the `compaction` fields (B20); the `--format json` event schema (C4); whether the extension needs a manual connect click per session. Answered in `docs/FACTS.md`: the MCP config shape (B3, B4), the rules-file name `AGENTS.md` (B17), skills (B18), the usage command `opencode stats` (C5), session resume (C6), the local-provider shape (D5).
 - Headroom, RTK, Serena, Graphify, Context7, OpenMemory behavior under OpenCode.
 - Free OpenCode models: the current list, data terms per id, tool-calling quality, prompt caching.
@@ -1209,7 +1252,7 @@ v4 O3 asks for analytics. `engine/tools/report.py` prints the funnel, the rate p
 
 ## P. Follow-up, interview prep, review desk and offers
 
-- **Follow-up state machine** (`engine/tools/followup_state.py`, `lanes/followup.md`). The model proposes a label and a confidence through `record_stage`. The code moves the stage only at 0.7 or more and only along a legal move; anything else parks the job as `needs-human` and leaves the stage alone. After 21 days with no event a submitted job is marked `ghosted` and closed. Replies are drafts under `drafts/`; nothing in this module can send mail. The mailbox server is a placeholder, so this lane cannot read replies until you plug one in (`docs/TOOLS.md`).
+- **Follow-up state machine** (`engine/tools/followup_state.py`, `lanes/followup.md`). The model proposes a label and a confidence through `record_stage`. The code moves the stage only at 0.7 or more and only along a legal move; anything else parks the job as `needs-human` and leaves the stage alone. After 21 days with no event a submitted job is marked `ghosted` and closed. Replies are drafts under `drafts/`; nothing in this module can send mail. The read-only mailbox (`mailbox_reader.py`, the daily `mail-scan` job at 07:07) records each matched reply once and writes `state/mailbox-replies.json`, which this sweep reads: a reply counts as activity, so a job with a reply is never ghosted, and when a mailbox is configured but its index is missing or older than 48 hours the sweep defers (`mailbox-not-checked` / `mailbox-index-stale`) instead of ghosting on unchecked silence. With no mailbox configured the sweep behaves as before. Live IMAP stays unproven until CHECKPOINT 5M passes.
 - **Interview prep** (`lanes/interview-prep.md`). A local-model lane, scheduled three times a day. For jobs at stage `interview` it writes `staging/<job id>/prep.md`, and files your three-line `debrief.txt` as `debrief.md`. For jobs at stage `offer` it writes `offer-brief.md` (stated terms quoted from the offer, what to ask, a negotiation outline, clauses to ask a lawyer about). It builds stories only from your master résumé and stored answers, and gives no legal conclusion. This covers v4 P2 and P4.
 - **Review desk** (`engine/tools/review_desk.py`). Localhost only (127.0.0.1, no option to change it), with a Host check and a CSRF token on every POST. `--list` or `--serve`. Actions: `--answer`, `--skip`, `--snooze`, `--open`, `--approve-draft`, `--discard-draft`. It never submits and never calls the door. Two differences from v4 P3: `answer` writes to the answer cache and to `profile/answers.pending.yaml`, and you merge that into `answers.yaml` yourself; `--open` prints the posting URL and, with `--open-browser`, opens it in your default browser, not the `jobpilot` profile.
 
@@ -1224,7 +1267,7 @@ Every path below was checked to exist when this table was written. "In motion" m
 | L3 hardware check | `setup.ps1` (local-model advice for this RAM), `engine/preflight.ps1` | in motion |
 | Cooldowns, fallback, Claude model chain | `engine/lib/backend.lib.ps1`, `engine/lib/launcher.lib.ps1`, `state/claude-cooldowns.json` (in your home) | built, tested |
 | M OpenClaw | `docs/OPENCLAW.md` | not bundled |
-| N1 and N2 endpoints and script | `engine/tools/ats_discover.py`, `engine/discover.example.json` | built, offline tests only |
+| N1 and N2 endpoints and script | `engine/tools/ats_discover.py`, `engine/discover.example.json` | built; Greenhouse run live 2026-12-04, Lever and Ashby offline tests only |
 | N3 rules, scheduled job | `engine/ats-discover.ps1`, `engine/register/schedule.lib.sh`, `engine/register/register-task.ps1` | built, tested |
 | O1 and O2 evaluation record and rules | `engine/tools/evaluate.py`, `lanes/score.md`, `engine/tools/ledger_mcp.py`, `engine/tools/ledger.py` | built, tested |
 | O3 analytics | `engine/tools/report.py` | partly built |
@@ -1242,9 +1285,9 @@ Every path below was checked to exist when this table was written. "In motion" m
 | Ingest screening | `engine/tools/ingest.py`, `engine/tools/injection_scan.py` | built, tested |
 | Truthfulness gate for `mark_queued` | `engine/tools/claims_check.py` | built, tested |
 | Ledger MCP, one tool set per lane | `engine/tools/ledger_mcp.py`, `engine/tools/mcp_stdio.py` | built, tested |
-| Profile, vault and mailbox MCP servers | `engine/tools/profile_mcp.py`, `engine/tools/vault_mcp.py`, `engine/tools/mailbox_mcp.py` | profile built; vault and mailbox are placeholders |
+| Profile, vault and mailbox MCP servers | `engine/tools/profile_mcp.py`, `engine/tools/vault_mcp.py`, `engine/tools/mailbox_mcp.py` | profile built; vault placeholder; mailbox built and read-only (tools only when configured, live IMAP unproven) |
 | MCP launch config for both backends | `engine/lib/mcp-config.lib.ps1`, `tests/mcp-wiring.test.ps1` | in motion |
-| Autopilot runner, submit hook contract | `engine/submit-ready.ps1`, `engine/door/apply_door.py` | built, tested; the hook itself is not built |
+| Submit runner, submit hook contract | `engine/submit-ready.ps1`, `engine/door/apply_door.py` | built, tested; the hook itself is not built |
 | Kill switches | `engine/kill-switch.ps1` | built, tested |
 | First run | `setup.ps1`, `setup.sh`, `engine/init-home.ps1`, `engine/start-browser.ps1`, `templates/` | in motion |
 
@@ -1255,10 +1298,10 @@ If the repo ships a file the v4 guide asks you to build, use the repo's file and
 Nothing below has been proved on a live run. Treat each line as a task for the first session, and record the answer in `docs/FACTS.md`.
 
 - **Model behaviour.** Whether a free or local model follows a lane brief, calls the tools with valid arguments and finishes a multi-step form. Local-model quality on an 8 to 16 GB machine (`docs/FACTS.md` D9). No lane has been run end to end against a live model and a live site.
-- **ATS field names [VERIFY].** The Greenhouse, Lever and Ashby response fields in `engine/tools/ats_discover.py`, the Lever EU base and the Ashby compensation fields were written from recollection and tested only against fakes. The job has never been run against a live endpoint.
+- **ATS field names: Greenhouse done, Lever and Ashby still [VERIFY].** A live `greenhouse:gitlab` run on 2026-12-04 (HTTP 200, 231 jobs) found every field the code reads (`id`, `title`, `absolute_url`, `location.name`, `first_published`, `updated_at`, `content`) present in all 231 jobs, so no name changed; the record is `docs/ats-live-check.md`. Lever, Lever EU and Ashby were not called, so their response fields and the Ashby compensation fields were still written from recollection and tested only against fakes.
 - **The real submitter.** No submitter ships. Nothing in this repo has clicked a real Submit control or captured a real confirmation. The door's hook contract is tested only against stub commands.
 - **OpenCode and Claude flag drift.** The OpenCode config field names (`mcp.servers`, `environment`, `providers`), the way OpenCode treats `OPENCODE_CONFIG_CONTENT` next to your own config, and the `claude -p` flags the launcher passes (`--model`, `--mcp-config`) were checked against the docs and `claude --help` on 2026-12-04 only. Whether OpenCode finds a local Ollama server inside a lane run is not proven: the generated lane config disables the paid providers and names no Ollama provider.
 - **The `fcntl` branch of the door lock.** The door locks `state/door.lock` with `msvcrt` on Windows and `fcntl` elsewhere. Only the Windows branch was run by the author. CI is set up to run the Python tests on Linux; that run was not observed.
 - **The `.sh` twin.** `engine/opencode/opencode-session.sh` was never run here against a real OpenCode. `tests/opencode-session.test.ps1` checks its syntax and compares its text with the `.ps1` twin, and runs its dry-run and kill-switch paths only where `bash` and `jq` are installed. The same holds for `register-launchd.sh` and `register-systemd.sh`, which are tested with `bash --plan-only` and never registered on a Mac or a Linux machine.
 - **The Claude limit-detection output.** `engine/lib/backend.lib.ps1` (`Get-ClaudeLimitInfo`) reads the text of a `claude -p` result to tell a usage limit from another error and to find the reset time. The words and shapes it looks for were written from examples, not from a captured live limit.
-- **Everything else in Part K and in section 15 still applies.** Also not proved: the Simplify strategies, the free-model terms, the cloud-class models' tool-calling quality, and Gemini, OpenRouter and Ollama cloud limits.
+- **Everything else in Part K and in section 15 still applies.** Also not proved: the free-model terms, the cloud-class models' tool-calling quality, and Gemini, OpenRouter and Ollama cloud limits.

@@ -7,7 +7,7 @@ This project can fill in job applications and, once you give it a submitter comm
 The repo ships **relaxed**. The owner wanted the fewest possible gates and approvals, and expects to be away from the machine. So, by default:
 
 - `queue/gates.json` has `autoSubmit.enabled` set to true (greenhouse, lever and ashby only, minimum score 75) with caps of 3 an hour, 12 a day and 1 per company a week.
-- Nothing waits for a human to approve an application. The autopilot runner `engine/submit-ready.ps1` runs the door for each validated job.
+- Nothing waits for a human to approve an application. The submit runner `engine/submit-ready.ps1` runs the door for each validated job.
 - Scheduled tasks can be registered and enabled in one step (`-Enable`, or `--enable` on macOS and Linux).
 
 This is a deliberate trade of safety for convenience. A stricter start is one file copy away: `queue/gates.careful.example.json` holds the old values (auto-submit off, caps 2 an hour and 8 a day). It does **not** mean the checks are gone. The next section lists what still stops a bad application with nobody watching.

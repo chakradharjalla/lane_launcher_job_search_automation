@@ -97,7 +97,16 @@ Read-only research, 2026-12-04. Every fact is a row: claim | command or URL | da
 | F10 | Chrome 136 and later ignore `--remote-debugging-port` (and `--remote-debugging-pipe`) for the default data directory; a non-standard `--user-data-dir` is required | https://developer.chrome.com/blog/remote-debugging-port (page summary) | 2026-12-04 | "These switches will no longer be respected if attempting to debug the default Chrome data directory"; must be "accompanied by the --user-data-dir switch to point to a non-standard directory"; published 2025-03-17 | VERIFIED |
 | F11 | `--remote-debugging-address=127.0.0.1` (used in the guide's launch command) is a control | `gh api repos/vitest-dev/vitest/issues/9710`; `gh api repos/GoogleChromeLabs/chrome-for-testing/issues/203`; web search | 2026-12-04 | reports say current Chrome ignores the flag and always binds DevTools to 127.0.0.1 (vitest issue closed 2026-02-21; chrome-for-testing issue open, opened 2026-03-26, about `headless_shell`). Secondary sources; Chrome's own docs say nothing. Practical reading: loopback is the default, the flag is harmless but is not a security setting | PARTIAL |
 
-## G. Items not settled, and what would settle each
+## G. ATS discovery, live
+
+| # | Claim | Command or URL | Date | Result excerpt | Verdict |
+|---|---|---|---|---|---|
+| G1 | A public Greenhouse board answers without a key and serves the fields the code reads | `https://boards-api.greenhouse.io/v1/boards/gitlab/jobs?content=true` | 2026-12-04 | HTTP 200; top-level `jobs`, `meta`; 231 jobs; `id` (int), `title`, `absolute_url` (https), `location.name`, `first_published`, `updated_at`, `content` present in 231/231 | VERIFIED |
+| G2 | Greenhouse sends the description entity-escaped, not as raw HTML | same response, first job's `content` | 2026-12-04 | starts `&lt;div class=&quot;content-intro&quot;&gt;&lt;p&gt;...`; no raw `<`; `strip_html` unescapes and the parsed text has no tags | VERIFIED |
+| G3 | Discovery reads a live board end to end in dry-run | `python -I engine/tools/ats_discover.py --config <temp>/discover.json --home <temp> --dry-run --board greenhouse:gitlab` | 2026-12-04 | board line `status=ok listed=231 new=10 closed=0`; real `new` events with `https://job-boards.greenhouse.io/gitlab/jobs/<id>`; summary `boards_ok=1 boards_failed=0` | VERIFIED |
+| G4 | Lever and Ashby field names | not called | 2026-12-04 | written from recollection, tested only against fakes | NOT FOUND |
+
+## H. Items not settled, and what would settle each
 
 1. **B6, and "does v2.4.4 behave as the schema says".** In a scratch folder write an `opencode.json` containing the intended `mcp.servers` block, then run `opencode mcp list` and `opencode debug config` (both print state, neither calls a model). Repeat with the old `mcp.<name>` shape and with `agents.<id>.permissions`.
 2. **B12, end-to-end per-lane MCP restriction.** After item 1, define an agent with `{action:"*", resource:"*", effect:"deny"}` then allow `browser_*`, and ask one zero-cost free model to list its tools: `opencode run --agent <id> "list the tools you can call"`. This needs one model prompt, so it was not done.

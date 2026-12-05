@@ -29,8 +29,10 @@ claim on it is younger than the ledger's stale window (an older claim, which the
 when an application of the job has a submit on record. An EMPTY listing closes nothing (an API glitch must not wipe the queue).
 Closed rows are not reopened.
 
-Field names below follow each ATS's public docs as recalled. [VERIFY] every one against a live response before trusting
-the run: this module was tested offline with fakes and has not been run against the live endpoints.
+Field names: the Greenhouse names below were checked against a live board on 2026-12-04 and every one was
+present in all 231 jobs of `greenhouse:gitlab` (see docs/ats-live-check.md); they are no longer guesses. The
+Lever and Ashby names were still written from recollection and tested only with fakes, so [VERIFY] those two
+against a live response before trusting them.
 """
 import argparse
 import functools

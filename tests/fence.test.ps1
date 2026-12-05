@@ -114,7 +114,7 @@ try {
   }
   foreach ($l in $lanes) { Check "$l : Bash is denied whole, so no shell allow pattern can reach ledger.py (no Bash entry in the allow list)" { @(Get-LaneAllowedTools -Lane $l | Where-Object { $_ -like 'Bash*' -or $_ -like 'PowerShell*' }).Count } '0' }
   Check 'no lane server is built for the operator subcommands: the MCP matrix has no resolve tool (the ledger server source names none)' { (Get-Content -Raw (Join-Path $PSScriptRoot '../engine/tools/ledger_mcp.py')) -match 'def resolve_ambiguous|"resolve_ambiguous"' } 'False'
-  # the autopilot runner runs the door: a lane must not start it, in any spelling, and must not write it
+  # the submit runner runs the door: a lane must not start it, in any spelling, and must not write it
   foreach ($c in 'pwsh -File engine/submit-ready.ps1', 'pwsh -NoProfile -File engine\submit-ready.ps1 -Max 10', 'powershell engine/submit-ready.ps1 -DryRun', './engine/submit-ready.ps1', 'rtk pwsh engine/submit-ready.ps1', 'submit-ready') {
     Check "submit-ready denied in every lane: $c" { (@($lanes | Where-Object { -not (BashDenied $_ $c) }) -join ',') } ''
   }

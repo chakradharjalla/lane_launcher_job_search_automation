@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 # End to end: ONE job walked through the whole pipeline in a temporary JOBPILOT_HOME, on the real code paths (init-home, the ledger MCP server per lane over its stdio
-# handshake, the claims gate, the validator, the door, the autopilot runner, the analytics tool). Stubbed, because they would need a model, a browser or an ATS:
+# handshake, the claims gate, the validator, the door, the submit runner, the analytics tool). Stubbed, because they would need a model, a browser or an ATS:
 # the lane MODEL (this script sends the tool calls a model would send), the BROWSER (the form is a field list), the ATS click (state/submitter.txt points at a tiny fake
 # submitter that records its argv, writes a confirmation file and exits 0, as the door contract says) and `opencode` (a stub that only captures the generated config).
 # Five postings are used: good (submitted exactly once), cap (ready too, refused by the hourly cap in the gates), inject (an instruction in the posting: quarantined),

@@ -19,11 +19,11 @@ foreach ($l in $lanes) {
   Check "lane brief $l has Does, Never, Inputs, Output and Handover sections" { @('Does', 'Never', 'Inputs', 'Output', 'Handover' | Where-Object { $text -notmatch "(?m)^## $_\s*$" }).Count } 0
   Check "lane brief $l states a Never list with items" { $text -match '(?s)## Never\s*\r?\n- Never' } True
   $does = if ($text -match '(?s)## Does\s*\r?\n(.*?)\r?\n## ') { $Matches[1] } else { 'MISSING' }
-  Check "lane brief $l does not use the word submit in an allowed action" { $does -match '(?i)submit' } False
+  Check "lane brief $l does not use the word submit in an allowed action (the submit runner, a code job outside the lanes, is allowed)" { ($does -replace '(?i)submit runner', 'runner') -match '(?i)submit' } False
   Check "lane brief $l has no line that would stop the lane (NO WORK, STAND DOWN at line start)" { $text -cmatch '(?m)^\*{0,2}(NO WORK|STAND DOWN)' } False
 }
 $apply = Get-Content -Raw -LiteralPath (Join-Path $root 'lanes/apply-run.md')
-Check 'apply-run is dry-run only and lists validated rows for the autopilot runner' { ($apply -match 'dry-run') -and ($apply -match 'List every validated row') -and ($apply -match 'autopilot runner') } True
+Check 'apply-run is dry-run only and lists validated rows for the submit runner' { ($apply -match 'dry-run') -and ($apply -match 'List every validated row') -and ($apply -match 'submit runner') } True
 Check 'apply-run says nothing is sent from the lane' { $apply -match 'Nothing is sent' } True
 Check 'apply-run parks a click-gated form as needs-human and moves on (no click tool is granted)' { ($apply -match 'needs a click') -and ($apply -match 'move on') } True
 
@@ -33,7 +33,7 @@ $files = @($lanes | ForEach-Object { "lanes/$_.md" }) + @($agents | ForEach-Obje
 foreach ($rel in $files) { Check "$rel has no approval-waiting wording" { (Get-Content -Raw -LiteralPath (Join-Path $root $rel)) -match $waiting } False }
 foreach ($l in 'apply-run', 'verify', 'review', 'followup') { Check "lane brief $l still says it never submits or sends anything itself" { (Get-Content -Raw -LiteralPath (Join-Path $root "lanes/$l.md")) -match '(?i)never (press the final send control|apply|send)' } True }
 $frame = Get-Content -Raw -LiteralPath (Join-Path $root 'engine/standing-frame.md')
-Check 'standing frame: lanes list validated items and the autopilot runner submits them through the door when the gates allow' { $frame.Contains('list validated items (the autopilot runner submits them through the door when the gates allow)') } True
+Check 'standing frame: lanes list validated items and the submit runner submits them through the door when the gates allow' { $frame.Contains('list validated items (the submit runner submits them through the door when the gates allow)') } True
 Check 'standing frame: a lane still never submits an application, and the door is the only path' { ($frame -match 'You never submit an application') -and ($frame -match 'only path that submits') } True
 Check 'standing frame: human gates park ONE item as needs-human with the exact question, move on and never wait' { ($frame -match '(?s)## Human gates stay human gates.*Park that ONE item as `needs-human`.*never wait') } True
 Check 'standing frame: the human gates are legal attestations, identity, background-check consent, money, SMS or passkey 2FA and image CAPTCHAs' { $g = [regex]::Match($frame, '(?s)## Human gates stay human gates(.*?)## END OF RUN').Groups[1].Value; @('Legal attestations', 'identity checks', 'background-check consent', 'costs money', 'two-factor', 'image CAPTCHAs' | Where-Object { $g -notmatch [regex]::Escape($_) }).Count } 0
