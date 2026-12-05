@@ -111,6 +111,55 @@ class AtsDiscoverTest(unittest.TestCase):
             ledger.set_status(self.conn, jid, status, internal=True)
         return jid
 
+    # ---- #18: preference-driven prefilter, drop counts, zero-yield signal
+    def prefs(self, text):
+        d = Path(self.home) / "profile"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "preferences.yaml").write_text(text, encoding="utf-8")
+
+    def loc(self, name):
+        return {"location": {"name": name}}
+
+    def places_fake(self):
+        return Fake({"acme": (200, gh((1, "Engineer", self.loc("Remote, Canada")), (2, "Engineer", self.loc("Springfield, IL")),
+                                      (3, "Engineer", self.loc("Remote")), (4, "Engineer", self.loc("")), (5, "Cook", self.loc("Springfield, IL"))))})
+
+    def test_18_location_filter_drops_only_when_it_is_sure_and_counts_every_drop(self):
+        self.prefs("locations:\n  - Springfield, IL\nremote: hybrid_ok\n")
+        s = self.go(self.places_fake(), location_filter="preferences", include_keywords=["engineer"])
+        self.assertEqual(self.ids(), ["greenhouse:acme:2", "greenhouse:acme:3", "greenhouse:acme:4"])   # kept: a listed place, a bare Remote, no location
+        self.assertEqual((s["added"], s["dropped"]), (3, {"keywords": 1, "location": 1}))
+
+    def test_18_location_filter_is_off_unless_configured(self):
+        self.prefs("locations:\n  - Springfield, IL\n")
+        s = self.go(self.places_fake(), include_keywords=["engineer"])
+        self.assertEqual((s["added"], s["dropped"]), (4, {"keywords": 1, "location": 0}))
+
+    def test_18_location_filter_fails_open_without_a_usable_profile(self):
+        s = self.go(self.places_fake(), location_filter="preferences", include_keywords=["engineer"])   # no preferences.yaml at all
+        self.assertEqual((s["added"], s["dropped"]["location"]), (4, 0))
+        self.prefs("locations: [unclosed\n")
+        s = self.go(self.places_fake(), location_filter="preferences", include_keywords=["engineer"], dry=True)
+        self.assertEqual(s["dropped"]["location"], 0)
+
+    def test_18_location_filter_value_is_validated(self):
+        with self.assertRaises(ValueError):
+            ats.load_config(self.cfg_file(location_filter="banana"))
+        self.assertEqual(ats.load_config(self.cfg_file(location_filter="off"))["location_filter"], "off")
+
+    def test_18_zero_yield_runs_are_counted_persisted_and_reset(self):
+        self.prefs("locations:\n  - Springfield, IL\n")
+        nothing = Fake({"acme": (200, gh((1, "Engineer", self.loc("Remote, Canada"))))})
+        runs = [self.go(nothing, location_filter="preferences")["zero_yield_runs"] for _ in range(3)]
+        self.assertEqual(runs, [1, 2, 3])
+        self.assertIn("zero-yield", [e["event"] for e in self.events])          # loud from the third empty run on
+        self.assertEqual(self.go(nothing, location_filter="preferences", dry=True)["zero_yield_runs"], 4)
+        self.assertEqual(self.go(nothing, location_filter="preferences")["zero_yield_runs"], 4)   # the dry run did not persist its count
+        found = Fake({"acme": (200, gh((2, "Engineer", self.loc("Springfield, IL"))))})
+        self.assertEqual(self.go(found, location_filter="preferences")["zero_yield_runs"], 0)
+        down = Fake({"acme": (500, b"")})
+        self.assertEqual(self.go(down)["zero_yield_runs"], 0)                   # a failed board is not an empty one: the count is unchanged
+
     # ---- T11
     def test_T11_running_twice_queues_each_job_once(self):
         fake = Fake({"acme": (200, gh((1, "Engineer", {}), (2, "Developer", {})))})
