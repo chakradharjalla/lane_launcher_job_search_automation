@@ -31,6 +31,14 @@ try {
   $code = $LASTEXITCODE
 } catch { $out = @($_.Exception.Message); $code = 127 }
 $n = $null
-if ($code -eq 0) { try { $n = [int]((ConvertFrom-Json -InputObject ($out -join "`n")).ghosted) } catch { $n = $null } }
+$deferred = ''
+if ($code -eq 0) {
+  try {
+    $o = ConvertFrom-Json -InputObject ($out -join "`n")
+    $n = [int]$o.ghosted
+    if ($o.PSObject.Properties['deferred'] -and $o.deferred) { $deferred = "$($o.reason)" }
+  } catch { $n = $null }
+}
 if ($code -ne 0 -or $null -eq $n) { Stop-Run 'failed' $(if ($code) { "python-exit-$code" } else { 'bad-output' }) '' 1 }   # the cause is a code, never a quote of the output
+if ($deferred -in @('mailbox-not-checked', 'mailbox-index-stale')) { Stop-Run 'ran-idle' $deferred ' ghosted=0 note=reply-check-not-recent' }
 Stop-Run $(if ($n) { 'ran' } else { 'ran-idle' }) '' " ghosted=$n"
