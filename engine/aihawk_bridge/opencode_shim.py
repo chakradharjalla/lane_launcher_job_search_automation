@@ -145,8 +145,8 @@ def cooldown_kind(err):
 
 class Rotation:
     """Tries the pool from the model that last worked. `run(model, prompt)` returns (text, error type)."""
-    def __init__(self, pool, run, now=time.monotonic):
-        self.pool, self.run, self.now = list(pool), run, now
+    def __init__(self, pool, run, now=time.monotonic, log=lambda line: None):
+        self.pool, self.run, self.now, self.log = list(pool), run, now, log
         self.until, self.start = {}, 0
 
     def answer(self, prompt):
@@ -157,8 +157,10 @@ class Rotation:
             if self.until.get(model, 0) > self.now():
                 why.append(f"{model}: cooling")
                 continue
+            began = self.now()
             text, err = self.run(model, prompt)
             err = err or ("" if (text or "").strip() else "empty-reply")
+            self.log(f"{model} {self.now() - began:.0f}s prompt={len(prompt)} chars -> {err or 'reply ' + str(len(text)) + ' chars'}")
             if err:
                 self.until[model] = self.now() + COOLDOWN[cooldown_kind(err)]
                 why.append(f"{model}: {err}")
@@ -256,7 +258,7 @@ def main(argv=None):
     if not kept:
         print("no free model left in the pool", file=sys.stderr)
         return 2
-    server = make_server(Rotation(kept, opencode_run), a.port)
+    server = make_server(Rotation(kept, opencode_run, log=lambda line: print(time.strftime("%H:%M:%S"), line, file=sys.stderr, flush=True)), a.port)   # model, seconds, size: never the content
     print(f"listening on http://127.0.0.1:{server.server_address[1]}/v1 with {len(kept)} free models: {', '.join(kept)}", flush=True)
     try:
         server.serve_forever()
