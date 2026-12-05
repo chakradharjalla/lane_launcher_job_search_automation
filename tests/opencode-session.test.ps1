@@ -469,7 +469,13 @@ try {
     Check '.sh twin: kill switch file stops it (exit 3, nothing started)' { $LASTEXITCODE } 3
     Remove-Item (Join-Path $c 'home/state/opencode-off.txt')
     $d = & $bash.Source $twinPosix --lane score --message hi --home $shHome --pool-file ((Join-Path $c 'models.txt') -replace '\\', '/') --repo ($c -replace '\\', '/') --catalog /nonexistent --dry-run 2>&1 | Out-String
-    if (-not ($d -match 'model=opencode/first-free' -and $d -match 'session=ses_lane_score')) { Write-Host "DIAG  .sh twin dry-run output: $(($d -replace '\s+', ' ').Trim())" }
+    if (-not ($d -match 'model=opencode/first-free' -and $d -match 'session=ses_lane_score')) {   # a failing run prints what the twin did, so a CI log is enough to read the cause
+      Write-Host "DIAG  .sh twin dry-run output: $(($d -replace '\s+', ' ').Trim())"
+      Write-Host "DIAG  state files: $((Get-ChildItem -LiteralPath (Join-Path $c 'home/state/opencode') -Force -Name -ErrorAction SilentlyContinue) -join ',')"
+      $cx = New-Case 'shx'; $hx = (Join-Path $cx 'home') -replace '\\', '/'
+      $tr = & $bash.Source -x $twinPosix --lane score --message hi --home $hx --pool-file ((Join-Path $cx 'models.txt') -replace '\\', '/') --repo ($cx -replace '\\', '/') --catalog /nonexistent --dry-run 2>&1 | Out-String
+      foreach ($l in @($tr -split "`n" | Where-Object { $_ -match '^\++ (ROT=|off=|n=|g=|c=|classes|out\+=|USABLE|m=|filter_lane_pool|out=|rotate_by_class)' } | Select-Object -First 40)) { Write-Host "DIAG  trace: $($l.TrimEnd() -replace "`r", '<CR>')" }
+    }
     Check '.sh twin: dry run names the first pool model and the lane session' { [bool]($d -match 'model=opencode/first-free' -and $d -match 'session=ses_lane_score') } True
   } else { Write-Host 'SKIP  jq (or bash) not found: the .sh twin was only syntax-checked, not run (install jq to run the kill-switch and dry-run checks)' }
 }

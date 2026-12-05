@@ -235,17 +235,17 @@ else {
       $uname = (& bash -c 'uname -s' 2>&1 | Out-String).Trim()
       if ($uname -notin 'Linux', 'Darwin') { "SKIP  the register-all.sh checks: it runs only on macOS and Linux (this bash says $uname)" }
       else {
-      $all = Join-Path $u 'all-units'; $env:JOBPILOT_UNIT_DIR = $all
+      $all = Join-Path $u 'all-units'; $env:JOBPILOT_UNIT_DIR = $all; $nAll = $lanes.Count + $jobs.Count   # every lane and job register-all.sh covers
       $r1 = Invoke-Reg 'register-all.sh' @()
-      Check 'register-all.sh registers every lane and job (13) and calls no scheduler' { "$($r1.Code)/$($r1.Out -match 'FAKE')/$(@(Get-ChildItem -LiteralPath $all -File | Where-Object { $_.Extension -in '.service', '.plist' }).Count)" } '0/False/13'
+      Check 'register-all.sh registers every lane and job and calls no scheduler' { "$($r1.Code)/$($r1.Out -match 'FAKE')/$(@(Get-ChildItem -LiteralPath $all -File | Where-Object { $_.Extension -in '.service', '.plist' }).Count)" } "0/False/$nAll"
       $r3 = Invoke-Reg 'register-all.sh' @()
-      Check 'register-all.sh run again with the same pwsh leaves every item as it is and does not say the pwsh differs' { "$($r3.Code)/$(@([regex]::Matches($r3.Out, 'already registered \(left as it is\)')).Count)/$($r3.Out -match 'different pwsh')" } '0/13/False'
+      Check 'register-all.sh run again with the same pwsh leaves every item as it is and does not say the pwsh differs' { "$($r3.Code)/$(@([regex]::Matches($r3.Out, 'already registered \(left as it is\)')).Count)/$($r3.Out -match 'different pwsh')" } "0/$nAll/False"
       $r4 = Invoke-Reg 'register-all.sh' @('--enable')
-      Check 'register-all.sh --enable with the same pwsh enables every existing item (control for the check below)' { "$($r4.Code)/$(@([regex]::Matches($r4.Out, 'now enabled')).Count)/$($r4.Out -match 'FAKE')" } '0/13/True'
-      $bin2 = Join-Path $u "it's other bin"; $null = New-Item -ItemType Directory -Force -Path $bin2; [IO.File]::WriteAllText((Join-Path $bin2 'pwsh'), "#!/bin/sh`nexit 0`n")
+      Check 'register-all.sh --enable with the same pwsh enables every existing item (control for the check below)' { "$($r4.Code)/$(@([regex]::Matches($r4.Out, 'now enabled')).Count)/$($r4.Out -match 'FAKE')" } "0/$nAll/True"
+      $bin2 = Join-Path $u "it's other bin"; $null = New-Item -ItemType Directory -Force -Path $bin2; [IO.File]::WriteAllText((Join-Path $bin2 'pwsh'), "#!/bin/sh`nexit 0`n"); if (-not $IsWindows) { & chmod +x (Join-Path $bin2 'pwsh') }
       $env:JOBPILOT_PWSH = Join-Path $bin2 'pwsh'
       $r2 = Invoke-Reg 'register-all.sh' @('--enable')
-      Check 'register-all.sh --enable names every unit written for a different pwsh (13) and enables none of them' { "$($r2.Code)/$(@([regex]::Matches($r2.Out, 'different pwsh')).Count)/$($r2.Out -match 'FAKE')" } '0/13/False'
+      Check 'register-all.sh --enable names every unit written for a different pwsh and enables none of them' { "$($r2.Code)/$(@([regex]::Matches($r2.Out, 'different pwsh')).Count)/$($r2.Out -match 'FAKE')" } "0/$nAll/False"
       }
     } catch { $script:ran++; $script:fail++; "FAIL  the unit-text block stopped on an error: $($_.Exception.Message) at $($_.InvocationInfo.ScriptLineNumber)" } }
     foreach ($f in 'register-launchd.sh', 'register-systemd.sh', 'schedule.lib.sh', 'register-all.sh') { Check "$f has no CRLF" { -not ([IO.File]::ReadAllBytes((Join-Path $reg $f)) -contains 13) } True }

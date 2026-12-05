@@ -235,7 +235,7 @@ filter_lane_pool() {
   local out
   out="$(BACKEND_LIB="$BACKEND_LIB" LANE_NAME="$LANE" STATE_ROOT="$STATE_ROOT" POOL="$(printf '%s\n' "${USABLE[@]}")" \
     pwsh -NoProfile -Command '. $env:BACKEND_LIB; $pii = @((Get-BackendSetting (Join-Path $env:STATE_ROOT "lane-backend.txt")).PiiLanes); Get-LaneModelPool $env:LANE_NAME @($env:POOL -split "`n" | Where-Object { $_ }) $pii' 2>/dev/null)" || return 1
-  USABLE=(); while IFS= read -r m; do [ -n "$m" ] && USABLE+=("$m"); done <<< "$out"
+  USABLE=(); while IFS= read -r m; do m="${m%$'\r'}"; [ -n "$m" ] && USABLE+=("$m"); done <<< "$out"   # pwsh.exe ends its lines with CRLF
   return 0
 }
 if [ "${#USABLE[@]}" -gt 0 ]; then
