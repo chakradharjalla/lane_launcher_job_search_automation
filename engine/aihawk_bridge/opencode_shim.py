@@ -17,10 +17,13 @@ Not proven: the quality of any free model as a form filler; screenshots are not 
 from AIHawk's text readings); each model call costs a full `opencode run` start, a few seconds; free models' data terms were not read, so
 use a throwaway profile, not a real CV and real answers, with this.
 
-Usage: python opencode_shim.py --pool-file <file of ids, one per line> [--port 8799] [--catalog <models.json>]
+Usage: python opencode_shim.py --pool-file <file of ids, one per line> [--port 8799] [--catalog <models.json>] [--call-timeout 300]
+--call-timeout is the seconds one model gets before the shim moves to the next. AIHawk's browser page was lost after model pauses of 130 s
+and more (facts 8.15), so a shorter wait may keep it open; not measured.
 Then: AIHAWK_MODEL_BASE_URL=http://127.0.0.1:8799/v1 (the model name AIHawk asks for is ignored).
 """
 import argparse
+import functools
 import json
 import os
 import re
@@ -250,7 +253,10 @@ def main(argv=None):
     p.add_argument("--pool-file", required=True, help="model ids, one per line; # starts a comment")
     p.add_argument("--port", type=int, default=8799)
     p.add_argument("--catalog", default=str(Path.home() / ".cache" / "opencode" / "models.json"))
+    p.add_argument("--call-timeout", type=int, default=300, help="seconds one model gets before the next is tried (default 300)")
     a = p.parse_args(argv)
+    if a.call_timeout < 10:
+        p.error("--call-timeout must be at least 10 seconds")
     ids = [l.strip() for l in Path(a.pool_file).read_text(encoding="utf-8").splitlines() if l.strip() and not l.strip().startswith("#")]
     kept, rejected = free_pool(ids, load_catalog(a.catalog))
     for i, why in rejected:
@@ -258,7 +264,7 @@ def main(argv=None):
     if not kept:
         print("no free model left in the pool", file=sys.stderr)
         return 2
-    server = make_server(Rotation(kept, opencode_run, log=lambda line: print(time.strftime("%H:%M:%S"), line, file=sys.stderr, flush=True)), a.port)   # model, seconds, size: never the content
+    server = make_server(Rotation(kept, functools.partial(opencode_run, timeout=a.call_timeout), log=lambda line: print(time.strftime("%H:%M:%S"), line, file=sys.stderr, flush=True)), a.port)   # model, seconds, size: never the content
     print(f"listening on http://127.0.0.1:{server.server_address[1]}/v1 with {len(kept)} free models: {', '.join(kept)}", flush=True)
     try:
         server.serve_forever()

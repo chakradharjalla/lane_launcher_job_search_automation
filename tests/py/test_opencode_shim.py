@@ -4,13 +4,17 @@ No model is called here: a fake `run` stands in for `opencode run`, so this prov
 translation and the HTTP shape, not the quality of any model. Run:
   python -I -m unittest discover -s tests/py -p "test_opencode_shim.py"
 """
+import contextlib
+import io
 import json
 import sys
+import tempfile
 import threading
 import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "engine" / "aihawk_bridge"))
 import opencode_shim as sh  # noqa: E402
@@ -117,6 +121,29 @@ class RotationTest(unittest.TestCase):
         with self.assertRaises(sh.NoModel):   # all are cooling now: nothing is called
             rot.answer("p")
         self.assertEqual(run.calls, ["a", "b"])
+
+
+class CallTimeoutTest(unittest.TestCase):
+    def run_main(self, *extra):
+        seen, made = [], []
+        with tempfile.TemporaryDirectory() as d:
+            pool, catalog = Path(d, "pool.txt"), Path(d, "models.json")
+            pool.write_text("opencode/x-free\n", encoding="utf-8")
+            catalog.write_text(json.dumps({"opencode": {"models": {"x-free": {"cost": {"input": 0, "output": 0}}}}}), encoding="utf-8")
+            fake = lambda model, prompt, timeout=300: seen.append(timeout) or ("ok", "")
+            quiet = contextlib.redirect_stdout(io.StringIO())   # main prints its banner; argparse errors go to stderr
+            with mock.patch.object(sh, "opencode_run", fake), mock.patch.object(sh, "make_server", lambda rot, port: made.append(rot) or mock.MagicMock()), quiet, contextlib.redirect_stderr(io.StringIO()):
+                code = sh.main(["--pool-file", str(pool), "--catalog", str(catalog), *extra])
+        made[0].run("opencode/x-free", "p") if made else None
+        return code, seen
+
+    def test_the_call_timeout_defaults_to_300_and_reaches_the_runner(self):
+        self.assertEqual(self.run_main(), (0, [300]))
+        self.assertEqual(self.run_main("--call-timeout", "90"), (0, [90]))
+
+    def test_a_timeout_under_ten_seconds_is_refused(self):
+        with self.assertRaises(SystemExit):
+            self.run_main("--call-timeout", "5")
 
 
 class HttpTest(unittest.TestCase):
