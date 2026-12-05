@@ -57,7 +57,7 @@ class BuildPacketTest(unittest.TestCase):
     def test_a_non_greenhouse_url_is_refused(self):
         with self.assertRaises(build_packet.Refused) as e:
             self.build(url="https://evil.example/acme")
-        self.assertIn("allowed Greenhouse", str(e.exception))
+        self.assertIn("allowed ATS", str(e.exception))
 
     def test_a_loopback_url_needs_the_test_switch(self):
         old = os.environ.pop("JOBPILOT_SUBMITTER_TEST_LOCAL", None)

@@ -158,5 +158,56 @@ class SubmitterTest(unittest.TestCase):
         self.assertIn("build_packet.py", receipt["reason"])
 
 
+class MultiAtsTests(unittest.TestCase):
+    """The same one-attempt submitter serves Lever and Ashby application hosts, not only Greenhouse."""
+
+    def setUp(self):
+        self._t = tempfile.TemporaryDirectory()
+        self.home = Path(self._t.name)
+        self.addCleanup(self._t.cleanup)
+        patcher = mock.patch.object(gh.cdp, "browser_version", lambda *a, **k: {"Browser": "fake"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_allowed_url_covers_lever_and_ashby_and_refuses_lookalikes(self):
+        self.assertTrue(gh.allowed_url("https://jobs.lever.co/acme/abc-123/apply"))
+        self.assertTrue(gh.allowed_url("https://jobs.ashbyhq.com/Acme/abc/application"))
+        self.assertTrue(gh.allowed_url("https://boards.greenhouse.io/acme/jobs/1"))
+        self.assertFalse(gh.allowed_url("https://jobs.lever.co.evil.example/apply"))
+        self.assertFalse(gh.allowed_url("https://jobs.ashbyhq.com@" + "evil.example/x"))
+        self.assertFalse(gh.allowed_url("http://jobs.lever.co/acme/abc"))
+        self.assertFalse(gh.allowed_url("https://jobs.lever.co:8443/acme/abc"))
+        self.assertFalse(gh.allowed_url("https://boards.greenhouse.io.evil.example/jobs/1"))
+
+    def test_build_packet_accepts_lever_and_ashby_urls(self):
+        for job, url in (("j2", "https://jobs.lever.co/acme/abc-123/apply"),
+                         ("j3", "https://jobs.ashbyhq.com/Acme/abc/application")):
+            packet, _path = build_packet.build(self.home, job, {"fields": FIELDS}, url, "Acme", "Engineer")
+            self.assertEqual(packet["url"], url)
+
+    def _attempt_on(self, job, url, confirm_text):
+        packet, path = build_packet.build(self.home, job, {"fields": FIELDS}, url, "Acme", "Engineer")
+        build_packet.write_packet(packet, path)
+        page = FakePage(state={"href": url, "text": confirm_text, "password": False, "captcha": False})
+        return gh.attempt(self.home, job, packet["form_hash"], page_open=lambda u: page, port=9222), page
+
+    def test_a_lever_confirmation_is_submitted(self):
+        (code, receipt), page = self._attempt_on(
+            "j2", "https://jobs.lever.co/acme/abc-123/apply", "Your application has been submitted!")
+        self.assertEqual((code, receipt["status"]), (0, "submitted"))
+        self.assertEqual(page.evaluated.count(gh.CLICK_JS), 1)
+
+    def test_an_ashby_confirmation_is_submitted(self):
+        (code, receipt), page = self._attempt_on(
+            "j3", "https://jobs.ashbyhq.com/Acme/abc/application", "Thanks for applying")
+        self.assertEqual((code, receipt["status"]), (0, "submitted"))
+        self.assertEqual(page.evaluated.count(gh.CLICK_JS), 1)
+
+    def test_a_lever_error_banner_is_ambiguous_not_submitted(self):
+        (code, receipt), _page = self._attempt_on(
+            "j4", "https://jobs.lever.co/acme/abc-123/apply", "Submission failed. Please correct the errors.")
+        self.assertEqual((code, receipt["status"]), (1, "ambiguous"))
+
+
 if __name__ == "__main__":
     unittest.main()
