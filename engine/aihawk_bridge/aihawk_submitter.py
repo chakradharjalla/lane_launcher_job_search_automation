@@ -26,6 +26,7 @@ Not proven: any live send. What the model puts in the form is AIHawk's own work,
 import argparse
 import contextlib
 import os
+import re
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -76,6 +77,21 @@ def missing_for_aihawk(workspace):
     if not list((w / "data" / "cvs").glob("original-cv.*")):   # the file it uploads to every form (#24)
         return "no-cv-file", "AIHawk keeps no CV file to upload (data/cvs/original-cv.*): run `aihawk <resume>` once by hand"
     return None
+
+
+ENTRY_CALL = re.compile(r"\] -> browser_(?:type|select_option|upload_files)\b")
+
+
+def fields_entered(trace):
+    """How many data-entry tool calls succeeded in the last run of AIHawk's trace.log (data/trace.log, written by every dry run).
+    AIHawk's dry run trusts the model's finish_form "ready" and never re-reads the page, so this is the only sign that a form was filled."""
+    lines, n = trace.splitlines(), 0
+    starts = [i for i, line in enumerate(lines) if "] == " in line and "] == finish_form" not in line]   # a run header; one block per run
+    lines = lines[starts[-1]:] if starts else lines   # the last block is this run's
+    for i, line in enumerate(lines):
+        if ENTRY_CALL.search(line) and i + 1 < len(lines) and "] <- " in lines[i + 1] and "] <- ERROR" not in lines[i + 1]:
+            n += 1
+    return n
 
 
 def result_of(out, dry_run):
@@ -137,6 +153,11 @@ def run_aihawk(job, dry_run):
         outcome = asyncio.run(session.apply(session.store.get(job["id"]), lambda line: None))
     finally:
         session.close()
+    if dry_run and outcome.status == "blocked" and outcome.reason == "dry_run":   # AIHawk's own dry-run verdict; check it against the trace
+        trace = workspace / "data" / "trace.log"
+        if not trace.is_file() or not fields_entered(trace.read_text(encoding="utf-8", errors="replace")):
+            return {"status": "failed", "reason": "nothing-entered", "summary": "the model reported the form ready but no field was entered (see data/trace.log)",
+                    "final_url": outcome.proof.url}
     return {"status": outcome.status, "reason": outcome.reason, "summary": outcome.summary, "final_url": outcome.proof.url}
 
 

@@ -94,6 +94,21 @@ class AihawkSubmitterTest(unittest.TestCase):
         self.assertEqual(ah.result_of(outcome("submitted"), dry_run=True)[:2], (1, "ambiguous"))   # a dry run must never send: say so loudly
         self.assertEqual(ah.result_of(outcome("blocked", "dry_run"), dry_run=False)[:2], (1, "refused"))   # the door path must never dry-run silently
 
+    def test_a_dry_run_counts_as_filled_only_when_the_trace_shows_a_field_entered(self):
+        # The 2026-12-05 false pass: the page closed after a slow model answer, every tool failed, finish_form still said "ready".
+        header = "[     0s] == GitLab: Backend Engineer at https://job-boards.greenhouse.io/gitlab/jobs/1 (dry run)\n"
+        earlier = header + '[    5s] -> browser_type {"selector": "#first_name", "text": "A"}\n[    5s] <- typed into #first_name\n'
+        failed = (header + '[   53s] -> browser_snapshot {}\n[   53s] <- {"title": "x"}\n'
+                  '[  183s] -> browser_upload_files {"selector": "b", "paths": ["c"]}\n[  183s] <- ERROR Error executing tool browser_upload_files: this browser has no page open\n'
+                  '[  834s] == finish_form: {"status": "ready"}\n')
+        filled = (header + '[    5s] -> browser_type {"selector": "#first_name", "text": "A"}\n[    5s] <- typed into #first_name\n'
+                  '[    9s] -> browser_select_option {"selector": "#c", "value": "US"}\n[    9s] <- ERROR no such option\n'
+                  '[   12s] -> browser_upload_files {"selector": "b", "paths": ["c"]}\n[   12s] <- uploaded 1 file\n')
+        self.assertEqual(ah.fields_entered(failed), 0)
+        self.assertEqual(ah.fields_entered(earlier + failed), 0)   # only the last run's block counts: an earlier run's typing is not this run's
+        self.assertEqual(ah.fields_entered(filled), 2)   # the failed select is not counted
+        self.assertEqual(ah.fields_entered(""), 0)
+
     def test_a_model_override_must_be_a_local_http_address(self):
         ok = ("http://127.0.0.1:11434/v1", "http://localhost:11434/v1")
         for base in ok:
