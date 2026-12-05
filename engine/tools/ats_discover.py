@@ -13,6 +13,8 @@ Config (discover.json; engine/discover.example.json is the template):
   lever_eu          ["site"]  Lever sites on the EU host (api.eu.lever.co); their board string is lever:site
   include_keywords  a posting is kept when its TITLE has one of these (whole words, any case); empty = keep all
   exclude_keywords  a posting is dropped when its title or description has one of these
+  location_filter   "preferences": drop a posting only when it names places and none is one of <home>/profile/preferences.yaml `locations`
+                    (a missing, bare "Remote" or unreadable location, or no list, keeps it); "off" or absent = no location filter
   max_new_per_run   cap on rows added in one run (default 50)
   queue_freeze_at   when MORE than this many rows are discovered or scored, nothing is added (default 200)
   pause_seconds     wait between two fetches; never less than 1.5, whatever the file says
@@ -53,6 +55,7 @@ from urllib.parse import quote, urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import evaluate  # noqa: E402
 import ingest  # noqa: E402
 import ledger  # noqa: E402
 import ledger_mcp  # noqa: E402   # the posting-text path and the submit-on-record rule, shared with the lane server
@@ -66,7 +69,7 @@ MAX_TEXT = 20000
 TIMEOUT = 20
 CLOSABLE = ("discovered", "scored", "skipped", "tailored", "queued", "filled", "validated", "needs-human")   # pre-submission only: never a door-only status
 KEYS = ("boards", "lever_eu", "include_keywords", "exclude_keywords", "max_new_per_run", "queue_freeze_at",
-        "pause_seconds", "user_agent")
+        "pause_seconds", "user_agent", "location_filter")
 TOKEN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 BOARD_RE = re.compile(r"(greenhouse|lever|ashby):([A-Za-z0-9][A-Za-z0-9._-]{0,99})")
 EXT_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,100}")
@@ -326,7 +329,10 @@ def load_config(path):
     ua = raw.get("user_agent")
     if not isinstance(ua, str) or not UA_RE.fullmatch(ua) or not re.search(r"@|https?://", ua):
         raise ValueError("user_agent must be 10-200 printable characters and carry a contact (an address or a link)")
-    return {"boards": boards, "include": _words(raw, "include_keywords"), "exclude": _words(raw, "exclude_keywords"),
+    lf = raw.get("location_filter", "off")
+    if lf not in ("off", "preferences"):
+        raise ValueError('location_filter must be "preferences" or "off"')
+    return {"boards": boards, "location_filter": lf, "include": _words(raw, "include_keywords"), "exclude": _words(raw, "exclude_keywords"),
             "max_new_per_run": _num(raw, "max_new_per_run", 50, 1, 500),
             "queue_freeze_at": _num(raw, "queue_freeze_at", 200, 1, 100000),
             "pause_seconds": _num(raw, "pause_seconds", MIN_PAUSE, 0, 3600, float), "user_agent": ua}
@@ -348,11 +354,36 @@ def _claim_protects(r, now):
     return at >= now - timedelta(minutes=ledger.CLAIM_MAX_AGE_MINUTES)
 
 
+ZERO_YIELD_ALERT = 3   # empty runs in a row (boards answered, nothing new) before a loud event
+
+
+def _zero_yield(home, ok, added, frozen, dry_run):
+    """Runs in a row that had a board answer and added nothing, kept in <home>/state/discover-yield.json. A run where no board answered or the queue was
+    frozen leaves the count alone (a failure or a full queue is not an empty source); a dry run reads it and never writes it. 0 without a home."""
+    if not home:
+        return 0
+    path = Path(home) / "state" / "discover-yield.json"
+    try:
+        prior = int(json.loads(path.read_text(encoding="utf-8")).get("zero_yield_runs", 0))
+    except (OSError, ValueError, AttributeError):
+        prior = 0
+    n = prior if (not ok or frozen) else (prior + 1 if added == 0 else 0)
+    if not dry_run and n != prior:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"zero_yield_runs": n}), encoding="utf-8")
+        except OSError:
+            pass   # the signal is advisory: a state folder that cannot be written never stops a discovery run
+    return n
+
+
 def run(cfg, conn, fetch, sleep, gates, dry_run=False, only=None, emit=_print, home=None):
     """One pass over the configured boards. fetch(url) -> (status, bytes); sleep(seconds). Raises HardStop.
     With a `home` (and no dry run) the screened text of every new row is stored in <home>/postings for get_job."""
     pause, cap = max(MIN_PAUSE, float(cfg.get("pause_seconds", MIN_PAUSE))), int(cfg.get("max_new_per_run", 50))
     inc, exc = _kw(cfg.get("include", [])), _kw(cfg.get("exclude", []))
+    places = evaluate.preferred_locations(home) if home and cfg.get("location_filter") == "preferences" else []   # [] = no filter (fail open)
+    dropped = {"keywords": 0, "location": 0}
     queue = len(ledger.list_jobs(conn, ["discovered", "scored"]))
     frozen = queue > int(cfg.get("queue_freeze_at", 200))
     if frozen:
@@ -407,6 +438,10 @@ def run(cfg, conn, fetch, sleep, gates, dry_run=False, only=None, emit=_print, h
             if jid in existing or frozen or added >= cap or not p["title"] or not p["url"]:
                 continue
             if not wanted(p, inc, exc) or excluded(gates, site, p["url"], token):
+                dropped["keywords"] += 1
+                continue
+            if places and evaluate.location_fits(p["location"], places) is False:   # only when it is sure; None keeps the posting
+                dropped["location"] += 1
                 continue
             job = {"id": jid, "source": board, "company": token, "title": p["title"], "url": p["url"], "site": site,
                    "location": p["location"], "posted": p["posted"], "status": "discovered"}
@@ -442,7 +477,9 @@ def run(cfg, conn, fetch, sleep, gates, dry_run=False, only=None, emit=_print, h
                 emit({"event": "closed", "id": r["id"], "reason": "no longer listed", "dry_run": dry_run})
         emit({"event": "board", "board": board, "status": "ok", "listed": len(listing), "new": n_new, "closed": n_closed})
     summary = {"event": "summary", "added": added, "closed": closed, "boards_ok": ok, "boards_failed": failed,
-               "frozen": frozen, "dry_run": dry_run}
+               "frozen": frozen, "dry_run": dry_run, "dropped": dropped, "zero_yield_runs": _zero_yield(home, ok, added, frozen, dry_run)}
+    if summary["zero_yield_runs"] >= ZERO_YIELD_ALERT:
+        emit({"event": "zero-yield", "runs": summary["zero_yield_runs"], "note": "boards answered but nothing new passed the filters, run after run: widen the boards or the keywords, or accept there is no fit"})
     emit(summary)
     return summary
 

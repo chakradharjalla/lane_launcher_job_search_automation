@@ -5,6 +5,8 @@ The model never moves a job. Rules, all in code:
   - a posting that matches an exclusion in gates.json never reaches the model (should_call_model, asked first);
   - a score below the floor (default 4.0 on the 1-5 scale) is a skip, whatever the model recommended;
   - a `suspicious` legitimacy verdict is human-review (a below-floor score is still a skip);
+  - the model's `location_ok` is checked against the owner's configured places (enforce_location): a posting that names places
+    and none of them is one the owner listed gets `location_ok=false`, and `apply` with `location_ok=false` is human-review;
   - otherwise the model's recommendation stands, and it can only be more cautious than the rules.
 Ledger status: apply -> scored (score stored on the 0-100 scale as round(fit_score*20)), skip -> skipped,
 human-review -> needs-human. Nothing here can set a door-only status.
@@ -23,6 +25,7 @@ from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ledger  # noqa: E402
+import miniyaml  # noqa: E402
 from validator import ANSWER_NAMESPACE, load_gates  # noqa: E402
 
 MAX_TEXT = 64 * 1024            # model text or record file, characters
@@ -114,10 +117,55 @@ def decide(record, min_score=4.0, excluded=False):
     elif record["legitimacy"]["verdict"] == "suspicious":
         final, rule = "human-review", "suspicious"
         reason = "suspicious legitimacy: " + "; ".join(record["legitimacy"]["signals"])[:200]
+    elif model == "apply" and not record["dimensions"]["location_ok"]:  # the model contradicts itself: apply on a place it says does not fit
+        final, rule, reason = "human-review", "location", "location_ok is false but the model recommends apply"
     else:
         final, rule, reason = model, "model", f"model recommends {model}: {record['reasons'][0]}"
     return {"job_id": record["job_id"], "recommend": final, "status": STATUS_FOR[final], "score": round(fit * 20),
             "rule": rule, "reason": reason, "overridden": final != model}
+
+
+_BARE_PLACES = ("remote", "anywhere", "worldwide", "global")
+
+
+def preferred_locations(home):
+    """The `locations` list of <home>/profile/preferences.yaml; [] when the file is absent, unreadable or has no list (then nothing is overridden)."""
+    try:
+        data = miniyaml.load(Path(home) / "profile" / "preferences.yaml")
+        locs = data.get("locations") if isinstance(data, dict) else None
+        return [x for x in locs if isinstance(x, str)] if isinstance(locs, list) else []
+    except Exception:  # noqa: BLE001 - a profile that cannot be read must never stop a score; the model's own location_ok then stands
+        return []
+
+
+def location_fits(posting, locations):
+    """False only when the posting names places and none of them is one the owner listed; True when one is; None when it cannot tell
+    (no list, no places, a bare "Remote"). shortcut: substring match on city or region words, no geocoding; upgrade when a real miss shows up."""
+    wanted = []
+    for loc in locations or ():
+        if not isinstance(loc, str) or not loc.strip():
+            continue
+        s = loc.strip().lower()
+        if s.startswith("remote"):
+            m = re.search(r"\(([^)]*)\)|,\s*(.+)$", s)
+            w = (m.group(1) or m.group(2)).strip() if m else ""
+        else:
+            w = s.split(",")[0].strip()
+        if w:
+            wanted.append(w)
+    places = [x.strip().lower() for x in re.split(r"[;|]", posting) if x.strip()] if isinstance(posting, str) else []
+    if not wanted or not places or any(p in _BARE_PLACES for p in places):
+        return None
+    hit = lambda w, p: w in p or (w == "united states" and re.search(r"(?<!\w)(usa|us|u\.s\.)(?!\w)", p) is not None)  # noqa: E731
+    return any(hit(w, p) for w in wanted for p in places)
+
+
+def enforce_location(record, posting, locations):
+    """A copy of the record with dimensions.location_ok forced to false when the posting cannot fit. It only ever lowers: the model can
+    be more careful than this check, never less."""
+    if location_fits(posting, locations) is False and isinstance(record.get("dimensions"), dict):
+        return {**record, "dimensions": {**record["dimensions"], "location_ok": False}}
+    return record
 
 
 def _host(value):
@@ -255,6 +303,7 @@ def _evaluate(conn, args, gates):
     if not ok:
         ledger.add_event(conn, "evaluate", f"evaluate:{args.job}", ("invalid-record: " + "; ".join(errors))[:300])
         return 1, {"ok": False, "job_id": args.job, "errors": errors}
+    obj = enforce_location(obj, job["location"], preferred_locations(args.home))
     d = decide(obj, args.min_score)
     ledger.save_evaluation(conn, args.job, json.dumps(obj), d["score"], d["reason"])
     ledger.set_status(conn, args.job, d["status"], f"evaluation: {d['reason']}")  # never internal: no door-only status

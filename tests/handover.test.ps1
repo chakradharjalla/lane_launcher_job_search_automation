@@ -57,6 +57,7 @@ $ctx = Get-HandoverComposedContext -Lane 'apply-run' -FetchNotes $fetch -QueueNo
 Check 'context uses the latest handover note, not the notice' { $ctx.Sources[0].note_id } 'n2'
 Check 'context says the tail parsed' { $ctx.Sources[0].tail_parsed } 'True'
 Check 'context lists blocked from the tail' { $ctx.Text -match 'blocked: 1' } 'True'
+Check '#12: the applied count is labelled as the model''s own report, never as a fact' { "$($ctx.Text -match 'applied \(model-reported, not checked against the ledger\): 2')/$($ctx.Text -match 'the ledger is the record')" } 'True/True'
 Check 'context lists needs_answer from the tail' { $ctx.Text -match 'q-121:salary' } 'True'
 Check 'context carries the human note text as an excerpt' { $ctx.Text -match 'skipped OtherCo' } 'True'
 Check 'context includes the queue snapshot' { $ctx.Text -match 'WORK QUEUE' } 'True'

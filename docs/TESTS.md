@@ -108,7 +108,8 @@ On a small machine (about 1 GB free) run one process at a time and close the bro
 | `test_apply_door.py` | The door: the order of checks, every refusal reason, the caps, the lock, the submitter hook contract and `submit-ambiguous`. |
 | `test_build_packet.py` | The submit packet: the pinned form hash, a changed form refused, required values, the ledger URL and status, and files inside or outside the private home. |
 | `test_greenhouse_submitter.py` | The Greenhouse submitter against a fake page: one click, the receipt and evidence, a live form that changed, a kill switch, a captcha, and no retry. |
-| `test_ats_discover.py` | ATS discovery: de-duplication, the 429 stop, the per-run cap, closed postings, pacing (T11 to T14). |
+| `test_ats_discover.py` | ATS discovery: de-duplication, the 429 stop, the per-run cap, closed postings, pacing (T11 to T14), and the preference-driven location filter with drop counts and the zero-yield signal (`test_18_*`). |
+| `test_ats_boards.py` | Board-name check: one paced request per board, 429 stop, bad or duplicate names refused before any request, contact required in the user agent. |
 | `test_claims_check.py` | The truthfulness gate for tailored output. |
 | `test_evaluate.py` | The evaluation record, the floor and the exclusions (T15), model output parsing. |
 | `test_field_mapper.py` | The label-regex mapper that fills standard fields without a model. |
