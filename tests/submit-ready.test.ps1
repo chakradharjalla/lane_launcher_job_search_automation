@@ -1,5 +1,5 @@
 #Requires -Version 7.0
-# Tests for engine/submit-ready.ps1 (the autopilot runner), run AS A SCRIPT against a fake python: a stub .ps1 that records every argument list it gets and
+# Tests for engine/submit-ready.ps1 (the submit runner), run AS A SCRIPT against a fake python: a stub .ps1 that records every argument list it gets and
 # plays back a scripted list of door answers. The real door, python, a ledger and the network are never touched.
 . (Join-Path $PSScriptRoot 'lib/check.ps1')
 $Engine = (Resolve-Path (Join-Path $PSScriptRoot '../engine')).Path
@@ -59,10 +59,11 @@ switch ($what) {
 
 # READY line exactly as the door prints it
 function Ready([string]$Id, [string]$Hash = 'deadbeef12345678', [string]$Company = 'ExampleCo') { "READY $Id ($Company). Run exactly: python engine/door/apply_door.py --job $Id --form-hash $Hash" }
-function Invoke-Runner([string[]]$ReadyLines, [string]$Exits = '', [string[]]$Extra = @(), [string]$ReadyExit = '', [string]$Touch = '', [string[]]$KillFiles = @(), [string]$SnapCmd = '<none>', [string]$SnapModes = 'ok') {
+function Invoke-Runner([string[]]$ReadyLines, [string]$Exits = '', [string[]]$Extra = @(), [string]$ReadyExit = '', [string]$Touch = '', [string[]]$KillFiles = @(), [string]$SnapCmd = '<none>', [string]$SnapModes = 'ok', [switch]$NoSubmitter) {
   $h = New-TestScratch 'srh'; $Homes.Add($h)
   $null = New-Item -ItemType Directory -Force -Path (Join-Path $h 'state'), (Join-Path $h 'logs')
   foreach ($k in $KillFiles) { $null = New-Item -ItemType File -Path (Join-Path $h "state/$k") }
+  if (-not $NoSubmitter) { [IO.File]::WriteAllText((Join-Path $h 'state/submitter.txt'), 'python engine/submitter/greenhouse_submitter.py') }
   if ($SnapCmd -ne '<none>') { [IO.File]::WriteAllText((Join-Path $h 'state/snapshotter.txt'), $SnapCmd) }
   $env:STUB_ORDER = Join-Path $h 'order.txt'; $env:STUB_RUNLOG = Join-Path $h 'logs/run.log'; $env:STUB_SNAPLOG = Join-Path $h 'snaps.txt'
   $env:STUB_SNAP_CALLS = Join-Path $h 'snapcalls.txt'; $env:STUB_SNAP_MODES = $SnapModes
@@ -102,6 +103,20 @@ try {
   $r = Invoke-Runner @(Ready 'j1') -KillFiles @('engine-off.txt') -Extra @('-DryRun')
   Check 'a dry run with a kill switch on says it would skip, writes no run.log line, starts nothing' { "$($r.Exit)/$($r.Lines.Count)/$($r.Calls.Count)/$($r.Out -match 'would log skipped-killswitch')" } '0/0/0/True'
   Check 'another lane pause file is not a switch of this runner' { (Invoke-Runner @(Ready 'j1') -KillFiles @('apply-run-pause.txt')).Jobs.Count } '1'
+
+  # ---- the plain-language submitter gate (issue #9)
+  $r = Invoke-Runner @(Ready 'j1') -NoSubmitter
+  Check 'no state/submitter.txt: the runner refuses loudly in plain words, exits 1, writes one failed line cause=no-submitter, and never asks the door for a list' {
+    "$($r.Exit)/$($r.Out -match 'NO SUBMITTER CONFIGURED')/$($r.Out -match 'A PERSON MUST PRESS SUBMIT')/$($r.Last -match 'status=failed .*cause=no-submitter$')/$($r.Calls.Count)/$($r.Lines.Count)"
+  } '1/True/True/True/0/1'
+  $r = Invoke-Runner @(Ready 'j1') -NoSubmitter -Extra @('-DryRun')
+  Check 'a dry run still works with no submitter: it says what it would run, asks for the list once, and writes nothing' {
+    "$($r.Exit)/$($r.Out -match 'would run:')/$($r.Calls.Count)/$($r.Lines.Count)"
+  } '0/True/1/0'
+  $h2 = New-TestScratch 'sre'; $Homes.Add($h2); $null = New-Item -ItemType Directory -Force -Path (Join-Path $h2 'state'), (Join-Path $h2 'logs')
+  [IO.File]::WriteAllText((Join-Path $h2 'state/submitter.txt'), "# only a comment`n`n")
+  $o2 = & $pwsh -NoProfile -NonInteractive -File $Script -HomeDir $h2 2>&1 | Out-String
+  Check 'a submitter.txt holding only comments or blank lines counts as missing and is refused' { "$LASTEXITCODE/$($o2 -match 'NO SUBMITTER CONFIGURED')" } '1/True'
 
   # ---- nothing ready
   $r = Invoke-Runner @('HELD j9 (ExampleCo): score-below-min')
@@ -230,6 +245,8 @@ try {
   $env:PATH = Split-Path -Parent $pwsh
   try {
     $h = New-TestScratch 'srh'; $Homes.Add($h)
+    $null = New-Item -ItemType Directory -Force -Path (Join-Path $h 'state')
+    [IO.File]::WriteAllText((Join-Path $h 'state/submitter.txt'), 'python submitter.py')  # past the submitter gate, so python-not-found is what stops it
     $o = & $pwsh -NoProfile -NonInteractive -File $Script -HomeDir $h 2>&1 | Out-String; $code = $LASTEXITCODE
     $line = @(Get-Content -LiteralPath (Join-Path $h 'logs/run.log'))
   } finally { $env:PATH = $savedPath }

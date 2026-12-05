@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-  Autopilot runner: asks the door which jobs are ready and runs the door once for each, up to -Max per run. It never clicks, fills or decides anything itself.
+  Submit runner: asks the door which jobs are ready and runs the door once for each, up to -Max per run. It never clicks, fills or decides anything itself.
 .DESCRIPTION
   The door (engine/door/apply_door.py) is the only path to a submission and it re-runs EVERY automatic check on each call: kill switch, already-submitted,
   gates, site and company exclusions, score floor, validator and verifier PASS, the same-form-hash pin, the live-form snapshot when there is one, the caps.
@@ -25,7 +25,8 @@
   the hook is configured); a skip counts toward -Max and is named in the end line (snapshot-skipped, cause=snapshot-<word>). With no snapshotter the run
   prints "WARN snapshot-unverified: live form not re-read before submit" once and the door logs `snapshot: none`.
   The door writes logs/applications.log itself. This script writes only its own lines to logs/run.log: started, then ran, ran-idle, skipped-killswitch or failed.
-  Nothing can submit until the owner points state/submitter.txt at a submitter command: without it the door refuses, and --ready lists nothing.
+  Nothing can submit until the owner points state/submitter.txt at a submitter command. Without that file this runner refuses at once in plain words
+  (status failed, cause=no-submitter, exit 1) instead of looping all night: a person must press Submit, or name a submitter.
   -DryRun asks for the list and prints what it would run; it starts no door call, no snapshotter, and writes nothing.
   -Python is the interpreter (default: python/python3 from PATH). A path ending .ps1 is run with pwsh (tests use a stub that way); so is a snapshotter .ps1.
   -SimulatedCallSeconds is a test seam: every door call counts that many extra seconds on the budget clock.
@@ -53,6 +54,7 @@ $stateDir = Join-Path $HomeDir 'state'
 $runLog = Join-Path (Join-Path $HomeDir 'logs') 'run.log'
 $door = Join-Path $PSScriptRoot 'door/apply_door.py'   # fixed: no parameter can point the runner at another script
 $snapshotterFile = Join-Path $stateDir 'snapshotter.txt'   # fixed, like the submitter file the door reads
+$submitterFile = Join-Path $stateDir 'submitter.txt'       # fixed: the one file that names a program allowed to click Submit
 $SnapshotMaxBytes = 1000000
 $started = [datetime]::UtcNow
 $script:skew = 0.0
@@ -67,6 +69,27 @@ function Stop-Run([string]$Status, [string]$Cause = '', [string]$Extra = '', [in
 
 $kill = Get-KillSwitch
 if ($kill) { Stop-Run 'skipped-killswitch' $kill }
+
+# The plain-language gate (issue #9): a person must have named a submitter. Without one the door refuses
+# every job, so this runner has nothing it can do. Say so loudly instead of looping silently all night.
+function Get-SubmitterCommand {
+  if (-not (Test-Path -LiteralPath $submitterFile -PathType Leaf)) { return '' }
+  foreach ($line in [IO.File]::ReadAllLines($submitterFile)) {
+    $t = $line.Trim()
+    if ($t -and -not $t.StartsWith('#')) { return $t }
+  }
+  ''
+}
+if (-not $DryRun -and -not (Get-SubmitterCommand)) {
+  Write-Output ''
+  Write-Output 'NO SUBMITTER CONFIGURED - NOTHING CAN PRESS SUBMIT.'
+  Write-Output 'This runner only asks the submit door which jobs are ready. With no state/submitter.txt the'
+  Write-Output 'door refuses every job, so nothing is submitted. A PERSON MUST PRESS SUBMIT: either apply by'
+  Write-Output 'hand to the jobs it prepared, or create state/submitter.txt naming a submitter you trust.'
+  Write-Output 'The one-line contract is in docs/WIRING-GUIDE.md section 8. Nothing was submitted.'
+  Write-Output ''
+  Stop-Run 'failed' 'no-submitter' ' submitter=missing' 1
+}
 
 if (-not $Python) {
   $names = if ($IsWindows) { 'python', 'python3' } else { 'python3', 'python' }

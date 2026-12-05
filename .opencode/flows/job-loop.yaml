@@ -33,7 +33,7 @@ steps:
     on_fail: heal
   - id: ready
     agent: reviewer
-    do: "Record the item as passed verification, with its form hash and screenshot. Nothing waits for the owner: the autopilot runner hands it to the door when the gates allow, and the flow never submits."
+    do: "Record the item as passed verification, with its form hash and screenshot. Nothing waits for the owner: the submit runner hands it to the door when the gates allow, and the flow never submits."
     on_ok: apply-dry-run
     on_fail: park-blocked
   - id: apply-dry-run

@@ -8,7 +8,7 @@
 Set-StrictMode -Version Latest
 
 # The only status words. A new word is a decision for the owner, not a convenience: the day cap, the tick and the blocker scan all read this list.
-# `started` is the autopilot runner's (engine/submit-ready.ps1) opening line of a pass; the launcher itself never writes it.
+# `started` is the submit runner's (engine/submit-ready.ps1) opening line of a pass; the launcher itself never writes it.
 $script:RunLogStatuses = @('ran', 'ran-idle', 'failed', 'skipped-nobrief', 'skipped-standdown', 'skipped-unchanged', 'skipped-daycap', 'skipped-lowram', 'skipped-lowdisk', 'skipped-lockheld', 'skipped-killswitch', 'skipped-nowork', 'dryrun', 'started')
 
 function Get-RunLogStatuses { $script:RunLogStatuses }

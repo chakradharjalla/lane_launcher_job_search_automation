@@ -7,7 +7,7 @@
 $tmp = New-TestScratch 'runlog'
 $log = Join-Path (Join-Path $tmp 'logs') 'run.log'   # the logs folder does not exist yet
 
-Check 'the vocabulary is exactly the 14 agreed words (started is the autopilot runner word)' { (Get-RunLogStatuses) -join ',' } 'ran,ran-idle,failed,skipped-nobrief,skipped-standdown,skipped-unchanged,skipped-daycap,skipped-lowram,skipped-lowdisk,skipped-lockheld,skipped-killswitch,skipped-nowork,dryrun,started'
+Check 'the vocabulary is exactly the 14 agreed words (started is the submit runner word)' { (Get-RunLogStatuses) -join ',' } 'ran,ran-idle,failed,skipped-nobrief,skipped-standdown,skipped-unchanged,skipped-daycap,skipped-lowram,skipped-lowdisk,skipped-lockheld,skipped-killswitch,skipped-nowork,dryrun,started'
 $l1 = Write-RunLine $log 'discover' 'ran' 'b1' 'abc123' 0 61.25 'ok' ' turns=5 usd_equiv=0'
 Check 'a ran line has every field in order, cause last' { $l1 -match '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d lane=discover status=ran brief=b1 sha=abc123 exit=0 dur=61\.3s turns=5 usd_equiv=0 cause=ok$' } 'True'
 Check 'the log folder is created and the line is in the file' { (Get-Content -LiteralPath $log) -contains $l1 } 'True'

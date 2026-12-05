@@ -1,0 +1,162 @@
+"""The Greenhouse submitter: one attempt, a receipt every time, a click only on a matching form.
+
+No browser, no network and no portal: a fake page object stands in for the DevTools target, so what is
+proved here is the logic and the file evidence, not a live submit. Run:
+  python -I -m unittest discover -s tests/py
+"""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2] / "engine"
+sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "submitter"))
+import build_packet  # noqa: E402
+import greenhouse_submitter as gh  # noqa: E402
+
+URL = "https://job-boards.greenhouse.io/acme/jobs/123"
+FIELDS = [
+    {"label": "First name", "name": "first_name", "type": "text", "required": True, "value": "Jane", "source": "answers", "answer_key": "contact.first"},
+    {"label": "Email", "name": "email", "type": "email", "required": True, "value": "jane@example.com", "source": "answers", "answer_key": "contact.email"},
+]
+CONFIRM = {"href": "https://job-boards.greenhouse.io/acme/jobs/123?submitted=1",
+           "text": "Thank you for applying. Your application has been submitted.", "password": False, "captcha": False}
+
+
+class FakePage:
+    """A page target with just enough behaviour for one submit attempt."""
+
+    def __init__(self, live=None, click=True, state=None):
+        self.live = live if live is not None else [dict(f) for f in FIELDS]
+        self.click_ok = click
+        self.state = state or CONFIRM
+        self.calls = []
+        self.evaluated = []
+        self.closes = 0
+        self.filled = {}
+
+    def evaluate(self, expr, timeout=None):
+        self.evaluated.append(expr)
+        if expr == gh.EXTRACT_JS:
+            return [dict(f) for f in self.live]
+        if expr == gh.PAGE_STATE_JS:
+            return self.state
+        if expr == "document.readyState":
+            return "complete"
+        if expr == "location.href":
+            return self.state["href"]
+        if expr == gh.CLICK_JS:
+            return {"ok": self.click_ok, "label": "Submit application"} if self.click_ok else {"ok": False, "why": "no-submit-control"}
+        if "const f = " in expr:
+            spec = json.loads(expr.split("const f = ", 1)[1].split(";\n", 1)[0])
+            self.filled[spec["name"]] = spec["value"]
+            return {"ok": True}
+        return None
+
+    def call(self, method, params=None, timeout=None):
+        self.calls.append((method, params or {}))
+        return {}
+
+    def close(self):
+        self.closes += 1
+
+
+class SubmitterTest(unittest.TestCase):
+    def setUp(self):
+        self._t = tempfile.TemporaryDirectory()
+        self.home = Path(self._t.name)
+        self.addCleanup(self._t.cleanup)
+        packet, path = build_packet.build(self.home, "j1", {"fields": FIELDS}, URL, "Acme", "Engineer")
+        build_packet.write_packet(packet, path)
+        self.form_hash = packet["form_hash"]
+        patcher = mock.patch.object(gh.cdp, "browser_version", lambda *a, **k: {"Browser": "fake"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def attempt(self, page, hash_=None, job="j1"):
+        return gh.attempt(self.home, job, hash_ or self.form_hash, page_open=lambda url: page, port=9222)
+
+    def receipt(self):
+        files = sorted((self.home / "receipts").rglob("receipt.json"))
+        self.assertTrue(files, "no receipt was written")
+        return json.loads(files[-1].read_text(encoding="utf-8"))
+
+    def test_a_confirmation_page_is_submitted_and_the_receipt_records_the_evidence(self):
+        page = FakePage()
+        code, receipt = self.attempt(page)
+        self.assertEqual((code, receipt["status"], receipt["reason"]), (0, "submitted", ""))
+        self.assertEqual(page.filled, {"first_name": "Jane", "email": "jane@example.com"})
+        folder = (self.home / "receipts" / "j1").iterdir()
+        folder = next(iter(folder))
+        self.assertIn("Thank you for applying", (folder / "confirmation.txt").read_text(encoding="utf-8"))
+        self.assertTrue((self.home / "logs" / "submitter.log").is_file())
+        saved = self.receipt()
+        self.assertEqual((saved["company"], saved["title"], saved["form_hash"]), ("Acme", "Engineer", self.form_hash))
+        self.assertEqual(saved["evidence"]["confirmation_text"], "confirmation.txt")
+
+    def test_the_click_happens_exactly_once(self):
+        page = FakePage()
+        self.attempt(page)
+        self.assertEqual(page.evaluated.count(gh.CLICK_JS), 1)
+
+    def test_no_submit_control_is_ambiguous_never_retried(self):
+        page = FakePage(click=False)
+        code, receipt = self.attempt(page)
+        self.assertEqual((code, receipt["status"]), (1, "ambiguous"))
+        self.assertIn("no enabled Submit control", receipt["reason"])
+        self.assertEqual(page.evaluated.count(gh.CLICK_JS), 1)
+
+    def test_no_confirmation_is_ambiguous_and_the_page_is_still_screenshotted(self):
+        page = FakePage(state={"href": URL, "text": "Working...", "password": False, "captcha": False})
+        with mock.patch.object(gh, "confirm_or_fail", side_effect=gh.Ambiguous("no confirmation")):
+            code, receipt = self.attempt(page)
+        self.assertEqual((code, receipt["status"], receipt["reason"]), (1, "ambiguous", "no confirmation"))
+        self.assertIn(("Page.captureScreenshot", {"format": "png"}), page.calls)
+
+    def test_a_live_form_that_differs_is_refused_before_anything_is_typed_or_clicked(self):
+        changed = [dict(FIELDS[0], label="Given name"), FIELDS[1]]
+        page = FakePage(live=changed)
+        code, receipt = self.attempt(page)
+        self.assertEqual((code, receipt["status"]), (1, "refused"))
+        self.assertIn("form-changed", receipt["reason"])
+        self.assertEqual(page.filled, {})
+        self.assertEqual(page.evaluated.count(gh.CLICK_JS), 0)
+
+    def test_a_packet_hash_that_is_not_the_door_pin_is_refused_without_opening_a_page(self):
+        opened = []
+        code, receipt = gh.attempt(self.home, "j1", "a" * 64, page_open=lambda url: opened.append(url) or FakePage(), port=9222)
+        self.assertEqual((code, receipt["status"]), (1, "refused"))
+        self.assertIn("does not match", receipt["reason"])
+        self.assertEqual(opened, [])
+
+    def test_the_apply_kill_switch_refuses_before_the_packet_is_read(self):
+        (self.home / "state").mkdir()
+        (self.home / "state" / "apply-off.txt").write_text("off", encoding="utf-8")
+        page = FakePage()
+        code, receipt = self.attempt(page)
+        self.assertEqual((code, receipt["status"], receipt["reason"]), (1, "refused", "the apply kill switch is on"))
+        self.assertEqual((page.filled, page.closes), ({}, 0))
+
+    def test_a_captcha_on_the_page_before_filling_is_ambiguous(self):
+        page = FakePage(state={"href": URL, "text": "Apply", "password": False, "captcha": True})
+        code, receipt = self.attempt(page)
+        self.assertEqual((code, receipt["status"]), (1, "ambiguous"))
+        self.assertIn("captcha", receipt["reason"])
+
+    def test_usage_errors_get_no_receipt(self):
+        code, receipt = gh.attempt(self.home, "../bad", self.form_hash)
+        self.assertEqual((code, receipt), (2, None))
+        self.assertFalse((self.home / "receipts").exists())
+
+    def test_a_missing_packet_is_refused_with_a_pointer_to_the_builder(self):
+        (self.home / "staging" / "j1" / "submit-packet.json").unlink()
+        code, receipt = self.attempt(FakePage())
+        self.assertEqual((code, receipt["status"]), (1, "refused"))
+        self.assertIn("build_packet.py", receipt["reason"])
+
+
+if __name__ == "__main__":
+    unittest.main()
