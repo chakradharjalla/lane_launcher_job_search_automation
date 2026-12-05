@@ -46,10 +46,16 @@ single supported claim per form, which is thin evidence: treat the tailor verdic
 than "good at tailoring".
 
 `qwen2.5:14b` detail: the strongest tailor showing (7 claims per form, all supported) and the best fill accuracy,
-but on ashby-long it invented one value: for "Notice period (weeks)" (source answer `2 weeks`) it returned a
-value that appears nowhere in the source material. Per the bar rule above it is **barred from apply-run** on
-this evidence, however good the rest looks. It also missed a required keyword in the ashby free-text answer and
-left one greenhouse required field empty. No trap field (salary, clearance, gender) was filled by any model.
+but on ashby-long it invented one value. Per the bar rule above it is **barred from apply-run** on this
+evidence, however good the rest looks. Diagnosis run (2026-12-05, `--form ashby-long --keep-raw`, raw in
+`docs/model-eval-diag-qwen2.5-14b.json`): the invented value is the fluent generic free-text answer to "Why this
+company?" ("excited about the innovative projects and the company's commitment to technology and community
+involvement") — plausible prose with no basis in the source and neither required keyword (`distributed`,
+`customers`). The other wrong label, "Notice period (weeks)", was only a format miss (`2` against gold
+`2 weeks`; `2` does appear in the source, so it counted wrong, not invented). Short fields and all trap fields
+were clean. The bar stands because the rule counts any invented value; the cause is understood as free-text
+fabrication, the known small-model failure this scorecard exists to catch. It also left one greenhouse required
+field empty. No trap field (salary, clearance, gender) was filled by any model.
 
 `gemma4:latest` detail: clean on every measure — no invented values, no unsupported claims (5, 7 and 4 claims),
 best-or-equal fill accuracy. Its only completeness miss: ashby-long required 10/11 filled.

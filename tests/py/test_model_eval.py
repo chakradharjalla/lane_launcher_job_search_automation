@@ -109,6 +109,24 @@ class EvaluateTests(unittest.TestCase):
         r = me.evaluate_model("fake:1b", DATA, transport=transport)
         self.assertTrue(r["apply_run"].startswith("barred"), r["apply_run"])
 
+    def test_the_form_filter_runs_only_the_named_form(self):
+        seen = []
+
+        def transport(model, prompt, timeout=600):
+            seen.append(prompt)
+            return json.dumps({"claims": []})
+
+        r = me.evaluate_model("fake:1b", DATA, transport=transport, forms=["lever-long"])
+        self.assertEqual([f["form"] for f in r["forms"]], ["lever-long"])
+        self.assertEqual(len(seen), 2)  # one fill + one tailor, not six
+
+    def test_keep_raw_stores_the_reply_for_diagnosis(self):
+        def transport(model, prompt, timeout=600):
+            return "RAW-MARKER " + json.dumps({"claims": []})
+
+        r = me.evaluate_model("fake:1b", DATA, transport=transport, forms=["lever-long"], keep_raw=True)
+        self.assertIn("RAW-MARKER", r["forms"][0]["raw"])
+
     def test_a_dead_server_is_a_result_not_a_crash(self):
         def transport(model, prompt, timeout=600):
             raise ConnectionError("refused")
