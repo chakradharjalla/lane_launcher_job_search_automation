@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""The door's submitter hook, with AIHawk as the engine that fills and sends the form (issue #22).
+
+AIHawk (the required apply engine, pinned to a commit) opens the page, fills the form and presses send. This file is the thin layer
+between the door and AIHawk's `Session`, which is AIHawk's core with no terminal screen in it. It adds nothing AIHawk already does.
+
+Calling convention, the same as engine/submitter/greenhouse_submitter.py (the door runs the line in state/submitter.txt):
+    <command> -- <job id> <form hash>        live: one attempt, exit 0 only for a send AIHawk confirmed, anything else needs-human
+    <command> --dry-run -- <job id> [hash]   a person's command: AIHawk fills the form and sends nothing (AIHAWK_DRY_RUN is set)
+
+The command must run where `aihawk` can be imported: the python of the pinned environment that install.ps1 builds. Do not put `uv run` in
+submitter.txt: the door gives a submitter one attempt, and uv sometimes failed to start on Windows before this file ran.
+
+Checks before AIHawk is called (any one refuses, nothing is sent): the apply kill switches, AIHAWK_DRY_RUN not set for a live call, the
+job is in the ledger, and (live) the ledger says the door started this submit (greenhouse_submitter.ready_for_the_click). One call to
+AIHawk per attempt, never retried; a receipt is written every time the ids are usable. Exceptions are recorded by type only: their text
+can carry page or form content.
+
+Env: JOBPILOT_HOME (default ~/.jobpilot), AIHAWK_HOME (default ~/.aihawk, where AIHawk keeps its settings, CV, answers and browser profile).
+Not proven: any live send. What the model puts in the form is AIHawk's own work, not the form the validator checked (see issue #22).
+"""
+import argparse
+import contextlib
+import os
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "tools"))
+sys.path.insert(0, str(HERE.parent / "submitter"))
+import ledger  # noqa: E402
+import greenhouse_submitter as gh  # noqa: E402
+
+SUBMITTER_NAME = "aihawk/1.0"
+DRY_RUN_ENV = "AIHAWK_DRY_RUN"
+MAX_SUMMARY = 2000
+Refused = gh.Refused
+
+
+def aihawk_job(row):
+    """The ledger row as the fields of AIHawk's Job. Its id is its address, as AIHawk's own store keys jobs. The ledger holds no posting text."""
+    url = row["url"] or ""
+    try:
+        u = urlsplit(url)
+        port = u.port
+    except ValueError:
+        raise Refused("the job's URL is not a plain https address")
+    if u.scheme != "https" or not u.hostname or "@" in url or port not in (None, 443):
+        raise Refused("the job's URL is not a plain https address")
+    return {"id": url, "company": row["company"] or "", "title": row["title"] or "", "location": row["location"] or "",
+            "url": url, "apply_url": url, "description": ""}
+
+
+def result_of(out, dry_run):
+    """(exit code, receipt status, reason) from an AIHawk outcome. Exit 0 only for a confirmed send, or a dry run that filled the form and sent nothing."""
+    status, reason = str(out.get("status", "")), str(out.get("reason", ""))
+    if dry_run:
+        if status == "blocked" and reason == "dry_run":
+            return 0, "dry-run", ""
+        if status == "submitted":
+            return 1, "ambiguous", "a dry run reported a send"
+        return 1, "refused", reason or status
+    if status == "submitted":
+        return 0, "submitted", ""
+    if status in ("blocked", "refused"):   # nothing was sent; a "dry_run" reason on a live call means the variable leaked in: also nothing sent
+        return 1, "refused", reason or status
+    return 1, "ambiguous", reason or status   # unconfirmed, failed, or a status this file does not know: the send may have happened
+
+
+@contextlib.contextmanager
+def _dry_run_env(on):
+    before = os.environ.get(DRY_RUN_ENV)
+    if on:
+        os.environ[DRY_RUN_ENV] = "1"
+    try:
+        yield
+    finally:
+        if on:
+            if before is None:
+                os.environ.pop(DRY_RUN_ENV, None)
+            else:
+                os.environ[DRY_RUN_ENV] = before
+
+
+def run_aihawk(job, dry_run):
+    """Hand one job to AIHawk's Session and return its outcome as plain fields. Imports AIHawk here, so everything above runs without it."""
+    import asyncio
+
+    from aihawk.config import ConfigError, default_home
+    from aihawk.database import Job
+    from aihawk.session import Session
+
+    workspace = Path(os.environ.get("AIHAWK_HOME") or default_home())
+    try:
+        session = Session(workspace)
+    except ConfigError as e:
+        return {"status": "refused", "reason": "config", "summary": str(e)[:300]}
+    try:
+        if session.needs_key():
+            return {"status": "refused", "reason": "no-gateway-key", "summary": "no ORCAROUTER_API_KEY in the environment and no key file"}
+        if not session.config.cv.is_file():
+            return {"status": "refused", "reason": "no-resume", "summary": "AIHawk has no CV yet: run `aihawk <resume>` once by hand"}
+        session.store.add(Job(**job))
+        outcome = asyncio.run(session.apply(session.store.get(job["id"]), lambda line: None))
+    finally:
+        session.close()
+    return {"status": outcome.status, "reason": outcome.reason, "summary": outcome.summary, "final_url": outcome.proof.url}
+
+
+def attempt(home, job_id, form_hash, dry_run=False, runner=None, conn=None):
+    """One attempt. Returns (exit code, receipt). A receipt is written whenever the ids are usable; (2, None) for a usage error."""
+    if not gh.JOB_ID_RE.fullmatch(job_id or "") or (form_hash or not dry_run) and not gh.FORM_HASH_RE.fullmatch(form_hash or ""):
+        return 2, None
+    folder = gh.receipt_dir(home, job_id)
+    job, summary, final_url = {}, "", ""
+    code, status, reason = 1, "ambiguous", ""
+    try:
+        state = Path(home) / "state"
+        if (state / "apply-off.txt").exists() or (state / "engine-off.txt").exists():
+            raise Refused("the apply kill switch is on")
+        if not dry_run and os.environ.get(DRY_RUN_ENV, "").strip():
+            raise Refused(f"{DRY_RUN_ENV} is set: a live send was asked for")
+        row = conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone() if conn is not None else None
+        if row is None:
+            raise Refused("the job is not in the ledger (or the ledger could not be read)")
+        if dry_run:
+            if row["status"] in ledger.DONE_STATUSES:
+                raise Refused(f"the job is {row['status']}")
+        elif not gh.ready_for_the_click(conn, row):
+            raise Refused(f"the job is {row['status']}, not ready to submit")
+        job = aihawk_job(row)
+        with _dry_run_env(dry_run):
+            out = (runner or run_aihawk)(job, dry_run)
+        code, status, reason = result_of(out, dry_run)
+        summary, final_url = str(out.get("summary", ""))[:MAX_SUMMARY], str(out.get("final_url", ""))
+    except Refused as e:
+        code, status, reason = 1, "refused", str(e)
+    except Exception as e:  # noqa: BLE001 - one attempt, never retried; the exception text is not kept
+        code, status, reason = 1, "ambiguous", type(e).__name__
+    receipt = gh.write_receipt(folder, job_id, form_hash or "", job, status, reason, {"text": summary, "href": final_url}, False,
+                               note="dry run: nothing was sent" if dry_run else "", submitter=SUBMITTER_NAME)
+    gh.append_log(home, f"{job_id}|{(form_hash or '-')[:8]}|{status}|{reason[:80]}")
+    return code, receipt
+
+
+def main(argv=None, runner=None, home=None):
+    p = argparse.ArgumentParser(prog="aihawk_submitter.py")
+    p.add_argument("--dry-run", action="store_true", help="fill the form with AIHawk and send nothing (a person's command, not the door's)")
+    p.add_argument("job_id")
+    p.add_argument("form_hash", nargs="?", default="")
+    try:
+        a = p.parse_args(list(sys.argv[1:] if argv is None else argv))
+    except SystemExit as e:
+        return 2 if e.code else 0
+    home = Path(home) if home else gh.home_dir()
+    try:
+        conn = ledger.connect(home)
+    except Exception:  # noqa: BLE001 - attempt() refuses without a ledger
+        conn = None
+    try:
+        code, receipt = attempt(home, a.job_id, a.form_hash, dry_run=a.dry_run, runner=runner, conn=conn)
+    finally:
+        if conn is not None:
+            conn.close()
+    if receipt:
+        print(f"{receipt['status'].upper()} {a.job_id}: {receipt.get('reason') or ('sent' if receipt['status'] == 'submitted' else 'ok')}")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

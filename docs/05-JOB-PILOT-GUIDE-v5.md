@@ -408,15 +408,15 @@ Start with CHECKPOINT 0.
 **How it is used and accessed**
 
 1. **By hand.** The owner runs `aihawk` (install below), selects jobs on its screen and presses Enter to send each one. This works today and needs nothing from this repo.
-2. **Through the door (to build, issue #22).** The door hands one ledger-validated job to a small driver that runs AIHawk's `Session` with `AIHAWK_DRY_RUN` set and puts the result back in the ledger as a receipt. The driver unsets dry run only when the door's own gates pass and `state/submitter.txt` exists. Lanes never call AIHawk.
+2. **Through the door (built, offline-tested, not run live; issue #22).** `engine/aihawk_bridge/aihawk_submitter.py` is the door's submitter hook with AIHawk as the engine: it runs AIHawk's `Session` for one ledger job and writes a receipt every time. Exit 0 only for a send AIHawk confirmed; an unconfirmed or failed one is needs-human and never retried. `--dry-run -- <job id>` is a person's command that fills the form with `AIHAWK_DRY_RUN` set and sends nothing. The door calls it only after every gate passes and only if `state/submitter.txt` names it. Lanes never call AIHawk. Measured on 2026-12-05 with the real door and the real pinned AIHawk, offline and with no key: the bridge reached AIHawk's own key check, wrote a receipt (`no-gateway-key`), and the door parked the job as needs-human.
 
 **Install (pinned; on the owner's machine)**
 
-Python 3.14 and `uv`, as in the vendor's `run.ps1`. Pin to a commit, not `main`:
+Python 3.14 and `uv`, as in the vendor's `run.ps1`. Easiest: `pwsh -NoProfile -File engine/aihawk_bridge/install.ps1`, which builds a pinned environment and prints the `submitter.txt` line. By hand, pin to a commit, not `main`:
 
     uvx --python 3.14 --from "aihawk @ https://github.com/feder-cr/Jobs_Applier_AI_Agent/archive/<full-commit-sha>.tar.gz" aihawk --version
 
-The commit read on 2026-12-05 is `2e7599c35bde81936ceb70ee4c2a1a18675d2006`. The first start downloads a few hundred MB, and the first application more. Its settings and data live in `~/.aihawk/` (`aihawk.yaml`, `cv.md`, `data/jobs.db`, `browser-profile/`), outside git. Keep `AIHAWK_TRACE` off.
+The commit read on 2026-12-05 is `2e7599c35bde81936ceb70ee4c2a1a18675d2006`. The first start downloads a few hundred MB, and the first application more. Its settings and data live in `~/.aihawk/` (`aihawk.yaml`, `cv.md`, `data/jobs.db`, `browser-profile/`), outside git. Keep `AIHAWK_TRACE` off. A dry run writes AIHawk's trace file anyway (`data/trace.log`, passwords left out), so treat it as private. Do not use `uv run` in `submitter.txt`: `uv` sometimes failed to start on this Windows machine (`Failed to update Windows PE resources`), and the door gives a submitter one attempt; use the environment's own python.
 
 **What only the owner can do (founder gates)**
 

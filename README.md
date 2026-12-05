@@ -200,9 +200,11 @@ uvx --python 3.14 --from "aihawk @ https://github.com/feder-cr/Jobs_Applier_AI_A
 
 Run on 2026-12-05 it printed `aihawk, version 1.0.0`. The first start downloads a few hundred MB.
 
-**Dry run first.** Set `AIHAWK_DRY_RUN=1` (any non-empty value turns it on, including `0`). AIHawk then fills the form, names the send control, records the job as blocked with a screenshot, and sends nothing. Do not set `AIHAWK_TRACE`: it records what you typed.
+To install it once into its own environment for the door to call, run `pwsh -NoProfile -File engine/aihawk_bridge/install.ps1`: it pins the same commit and prints the line for `state/submitter.txt` (it never creates that file). Do not use `uv run` in `submitter.txt`: on this Windows machine `uv` sometimes failed to start (`Failed to update Windows PE resources`), and the door gives a submitter one attempt.
 
-**Status, honestly.** AIHawk installs and prints its version here. The seam that hands a ledger-validated job from the door to AIHawk is being built ([issue #22](https://github.com/chakradharjalla/lane_launcher_job_search_automation/issues/22)) and has not yet run against a live form. Until it lands you can run `aihawk` by hand and choose each job yourself. The submitter in `engine/submitter/` stays in place until issue #22 decides its future. Even then the **door** applies every check first: daily caps, an excluded-companies list, the kill switches, "the form is the same one that was checked", and "this job was not already submitted".
+**Dry run first.** Set `AIHAWK_DRY_RUN=1` (any non-empty value turns it on, including `0`). AIHawk then fills the form, names the send control, records the job as blocked with a screenshot, and sends nothing. Do not set `AIHAWK_TRACE`: it records what you typed. A dry run writes that trace anyway (`data/trace.log` in `~/.aihawk`, outside git, passwords left out), so treat it as private.
+
+**Status, honestly.** The bridge is built and tested offline ([issue #22](https://github.com/chakradharjalla/lane_launcher_job_search_automation/issues/22)): the real door ran it, as a subprocess, with the real pinned AIHawk, and it stopped at AIHawk's own check for the missing gateway key, so the door parked the job as needs-human. **It has not run against a live form**; that needs your gateway key. Until you have done the owner steps above you can still run `aihawk` by hand and choose each job yourself. The submitter in `engine/submitter/` stays in place until issue #22 decides its future. Either way the **door** applies every check first: daily caps, an excluded-companies list, the kill switches, "the form is the same one that was checked", and "this job was not already submitted".
 
 With no `state/submitter.txt`, the submit command and the submit runner both refuse in plain words: nothing can press Submit, so a person must.
 
@@ -317,6 +319,7 @@ Principles that never bend:
 | `engine/submit-ready.ps1` | The submit runner that hands ready jobs to the door (refuses in plain words with no submitter). |
 | `engine/submit.ps1` | The person-run submit command: builds the packet and hands one job to the door. |
 | `engine/submitter/` | The shipped submitter for Greenhouse, Lever and Ashby application pages (one attempt, receipt and evidence, never retried) and its standard-library DevTools transport. |
+| `engine/aihawk_bridge/` | The door's submitter hook with AIHawk as the engine (`aihawk_submitter.py`: one attempt, a receipt every time, exit 0 only for a send AIHawk confirmed) and `install.ps1`, which installs AIHawk pinned into its own environment and prints the `submitter.txt` line. |
 | `engine/pipeline-medic.ps1` | Deterministic first-pass diagnosis of a failed job log (counts only, from `engine/qa-checks.json`); never retries or posts anywhere. |
 | `CLAUDE.md`, `AGENTS.md` | Token-saving working rules for coding agents in this repo (rtk, graph-first reading, targeted tests): they load automatically for Claude Code and OpenCode sessions here. |
 | `engine/register/` | Scheduler registration for Windows, macOS and Linux (`register-all` registers everything). |

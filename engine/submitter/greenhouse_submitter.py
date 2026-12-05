@@ -51,6 +51,15 @@ ALLOWED_HOSTS = ("job-boards.greenhouse.io", "boards.greenhouse.io", "jobs.lever
 JOB_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
 FORM_HASH_RE = re.compile(r"[0-9a-f]{8,64}")
 PRE_SUBMIT_STATUSES = ("queued", "filled", "validated")
+
+
+def ready_for_the_click(conn, row):
+    """Whether the ledger lets a submit start now (#23). The door writes needs-human (\"submit started\") BEFORE it calls the submitter, so that status
+    counts too, but only while the job's current application is still validated: the door marks it needs-human only after a failed attempt."""
+    if row["status"] in PRE_SUBMIT_STATUSES:
+        return True
+    app = ledger.current_application(conn, row["id"]) if row["status"] == "needs-human" else None
+    return bool(app) and app["status"] == "validated"
 CONFIRM_RE = re.compile(r"thank you|thanks for applying|application (?:has been |was )?(?:submitted|received)|"
                         r"we(?:'ve| have) received your application|successfully (?:submitted|applied)|"
                         r"you(?:'ve| have) (?:successfully )?applied", re.I)
@@ -141,7 +150,7 @@ def check_packet(packet, job_id, form_hash, conn=None):
             raise Refused("the job is not in the ledger")
         if (row["url"] or "") != url:
             raise Refused("the packet's URL is not the ledger's URL for this job")
-        if row["status"] not in PRE_SUBMIT_STATUSES:
+        if not ready_for_the_click(conn, row):
             raise Refused(f"the job is {row['status']}, not ready to submit")
     files = packet.get("files") or {}
     if not isinstance(files, dict):
@@ -332,11 +341,11 @@ def screenshot(page, path):
     return False
 
 
-def write_receipt(folder, job_id, form_hash, packet, status, reason="", confirmation=None, shot=False, note=""):
+def write_receipt(folder, job_id, form_hash, packet, status, reason="", confirmation=None, shot=False, note="", submitter=SUBMITTER_NAME):
     conf = (confirmation or {}).get("text") or ""
     Path(folder / "confirmation.txt").write_text(conf[:MAX_PAGE_TEXT], encoding="utf-8", newline="\n")
     receipt = {
-        "submitter": SUBMITTER_NAME,
+        "submitter": submitter,
         "job_id": job_id,
         "form_hash": form_hash,
         "status": status,

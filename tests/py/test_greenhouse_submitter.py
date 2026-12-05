@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "submitter"))
 import build_packet  # noqa: E402
 import greenhouse_submitter as gh  # noqa: E402
+import ledger  # noqa: E402
 
 URL = "https://job-boards.greenhouse.io/acme/jobs/123"
 FIELDS = [
@@ -96,6 +97,22 @@ class SubmitterTest(unittest.TestCase):
         saved = self.receipt()
         self.assertEqual((saved["company"], saved["title"], saved["form_hash"]), ("Acme", "Engineer", self.form_hash))
         self.assertEqual(saved["evidence"]["confirmation_text"], "confirmation.txt")
+
+    def test_a_job_the_door_marked_needs_human_before_calling_us_is_still_submitted(self):
+        """#23: the door writes needs-human ("submit started") BEFORE it runs the submitter, so that is the status a door call arrives with."""
+        conn = ledger.connect(self.home)
+        self.addCleanup(conn.close)
+        ledger.add_job(conn, {"id": "j1", "company": "Acme", "title": "Engineer", "url": URL, "site": "greenhouse", "status": "filled"}, internal=True)
+        ledger.add_application(conn, "j1")
+        app = ledger.current_application(conn, "j1")
+        ledger.set_app_status(conn, app["id"], "validated", form_hash=self.form_hash)
+        ledger.set_status(conn, "j1", "needs-human", "submit started")
+        code, receipt = gh.attempt(self.home, "j1", self.form_hash, conn=conn, page_open=lambda url: FakePage(), port=9222)
+        self.assertEqual((code, receipt["status"]), (0, "submitted"), receipt)
+        # and a job the door already parked after a failed attempt (application row needs-human) is never retried
+        ledger.set_app_status(conn, app["id"], "needs-human", needs_human_reason="submit-ambiguous")
+        code, receipt = gh.attempt(self.home, "j1", self.form_hash, conn=conn, page_open=lambda url: FakePage(), port=9222)
+        self.assertEqual((code, receipt["status"]), (1, "refused"), receipt)
 
     def test_the_click_happens_exactly_once(self):
         page = FakePage()
