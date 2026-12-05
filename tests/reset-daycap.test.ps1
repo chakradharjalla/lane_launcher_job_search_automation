@@ -8,7 +8,9 @@ $state = Join-Path $tmp 'state'
 $runLog = Join-Path $tmp 'run.log'
 $today = Get-Date -Format 'yyyy-MM-dd'
 $off = (Get-Date).ToString('zzz')
-$lines = @(1..8 | ForEach-Object { '{0}T{1:00}:10:00{2} lane=apply-run status=ran brief=1 sha=abc exit=0 dur=60.0s turns=40 usd_equiv=0 cause=ok' -f $today, $_, $off })
+# The cap's day is the LOCAL calendar day (run.log lines carry local time plus offset, Get-RunsToday compares with Get-Date). The 8 runs are stamped in the first
+# milliseconds of today, so they are always earlier than the reset marker, whatever time of day or time zone the test runs in (hours 01..08 fail before 08:10 local).
+$lines = @(1..8 | ForEach-Object { '{0}T00:00:00.{1:000}{2} lane=apply-run status=ran brief=1 sha=abc exit=0 dur=60.0s turns=40 usd_equiv=0 cause=ok' -f $today, $_, $off })
 $null = New-Item -ItemType Directory -Path $state
 [IO.File]::WriteAllLines($runLog, $lines)
 $before = Get-Content -Raw $runLog

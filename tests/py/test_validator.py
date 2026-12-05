@@ -124,18 +124,22 @@ class ValidatorTest(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(validator.main(["--snapshot", os.path.join(d, "missing.json"), "--answers", "x", "--gates", "y"]), 2)
 
-    def test_yaml_answers_load_or_say_pyyaml_is_missing(self):
+    def test_yaml_answers_load_with_or_without_pyyaml(self):
         with tempfile.TemporaryDirectory() as d:
-            p = os.path.join(d, "answers.yaml")
-            with open(p, "w", encoding="utf-8") as fh:
+            block = os.path.join(d, "block.yaml")
+            with open(block, "w", encoding="utf-8") as fh:
+                fh.write("contact:\n  first: Jane\n")
+            self.assertEqual(validator.load_answers(block), {"contact": {"first": "Jane"}})  # same result on both parsers
+            flow = os.path.join(d, "flow.yaml")
+            with open(flow, "w", encoding="utf-8") as fh:
                 fh.write("contact: {first: Jane}\n")
             try:
                 import yaml  # noqa: F401
-            except ImportError:
-                with self.assertRaisesRegex(RuntimeError, "PyYAML"):
-                    validator.load_answers(p)
+            except ImportError:  # the stdlib miniyaml reads the answers and refuses flow mappings
+                with self.assertRaisesRegex(ValueError, "flow mappings"):
+                    validator.load_answers(flow)
             else:
-                self.assertEqual(validator.load_answers(p), {"contact": {"first": "Jane"}})
+                self.assertEqual(validator.load_answers(flow), {"contact": {"first": "Jane"}})
 
 
 BOOLS = {"contact": {"first": "Ann"}, "prefs": {"remote": True, "relocate": False}}

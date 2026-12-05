@@ -130,7 +130,7 @@ Check 'templates: answers says a null means the engine will ask' { $ans -match '
 Check 'templates: preferences carries the 4.0 minimum fit score' { (Get-Content -Raw -LiteralPath (Join-Path $root 'templates/profile/preferences.example.yaml')) -match '(?m)^minimum_fit_score: 4\.0\b' } 'True'
 Check 'templates: resume template tells the tailor rule (one fact per line)' { (Get-Content -Raw -LiteralPath (Join-Path $root 'templates/profile/resume.example.md')) -match '(?i)one fact per line' } 'True'
 Check 'templates/README.md explains each template and the YAML rules' { $t = Get-Content -Raw -LiteralPath (Join-Path $root 'templates/README.md'); @('answers.example.yaml', 'preferences.example.yaml', 'resume.example.md', 'discover.example.json', 'tabs', 'null' | Where-Object { $t -notmatch [regex]::Escape($_) }).Count } '0'
-Check 'templates/.gitignore re-includes the profile folder and the resume template' { $g = Get-Content -Raw -LiteralPath (Join-Path $root 'templates/.gitignore'); ($g -match '(?m)^!profile/$') -and ($g -match '(?m)^!resume\.example\.md$') } 'True'
+Check 'templates/.gitignore re-includes the profile folder and the resume template' { $g = Get-Content -Raw -LiteralPath (Join-Path $root 'templates/.gitignore'); ($g -match '(?m)^!profile/\r?$') -and ($g -match '(?m)^!resume\.example\.md\r?$') } 'True'
 
 # ================================================================== engine/start-browser.ps1
 . Import-UnderTest $startBrowser
@@ -402,7 +402,7 @@ if ($bash) {
   $o = & $bash -n $setupSh 2>&1 | Out-String
   Check 'setup.sh: bash -n is clean' { "$LASTEXITCODE|$($o.Trim())" } '0|'
   $fake = Join-Path $tmp 'fakebin'; $null = New-Item -ItemType Directory -Path $fake
-  [IO.File]::WriteAllText((Join-Path $fake 'pwsh'), "#!/usr/bin/env bash`necho PWSH-CALLED `"`$@`"`n")
+  [IO.File]::WriteAllText((Join-Path $fake 'pwsh'), "#!/usr/bin/env bash`necho PWSH-CALLED `"`$@`"`n"); if (-not $IsWindows) { & chmod +x (Join-Path $fake 'pwsh') }   # command -v only finds an executable file
   $oldPath = $env:PATH
   try {
     $env:PATH = $fake + [IO.Path]::PathSeparator + $oldPath
@@ -411,7 +411,10 @@ if ($bash) {
   } finally { $env:PATH = $oldPath }
   $usr = Split-Path -Parent $bash
   try {
-    $env:PATH = if ($IsWindows) { (Join-Path (Split-Path -Parent $usr) 'usr/bin') } else { '/usr/bin:/bin' }
+    # off Windows a runner may have pwsh in /usr/bin, so the "missing" PATH is a folder holding only the two tools setup.sh calls (uname, dirname)
+    $bare = Join-Path $tmp 'barebin'; $null = New-Item -ItemType Directory -Force -Path $bare
+    if (-not $IsWindows) { foreach ($t in 'uname', 'dirname') { $src = (Get-Command $t -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source; if ($src) { $null = New-Item -ItemType SymbolicLink -Path (Join-Path $bare $t) -Target $src } } }
+    $env:PATH = if ($IsWindows) { (Join-Path (Split-Path -Parent $usr) 'usr/bin') } else { $bare }
     $m = & $bash $setupSh 2>&1 | Out-String; $mc2 = $LASTEXITCODE
     Check 'setup.sh: with pwsh missing, exits 1 and prints an install command for the platform' { ($mc2 -eq 1) -and ($m -match '(?i)PowerShell 7 .*is not installed') -and ($m -match 'winget install --id Microsoft\.PowerShell|brew install powershell|sudo snap install powershell') } 'True'
   } finally { $env:PATH = $oldPath }

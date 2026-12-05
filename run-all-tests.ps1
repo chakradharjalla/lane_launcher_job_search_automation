@@ -29,7 +29,7 @@ foreach ($f in $files) {
   } else {
     $failed.Add($f.Name)
     Write-Host "  FAIL: $($f.Name) (exit=$LASTEXITCODE)"
-    @($out | Where-Object { "$_" -match '^\s*(FAIL|THREW)' } | Select-Object -First 5) | ForEach-Object { Write-Host "    $_" }
+    @($out | Where-Object { "$_" -match '^\s*(FAIL|THREW|DIAG)' } | Select-Object -First 40) | ForEach-Object { Write-Host "    $_" }
   }
 }
 $total = $files.Count

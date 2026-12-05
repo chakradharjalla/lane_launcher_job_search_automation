@@ -75,6 +75,7 @@ function Wait-FreeRam([int]$MinFreeMb = $script:LaneRamFloorMb, [int]$WaitMaxMin
 # nothing (it died at login or start and did no work; counting it would lock the lane out after a renewed credential). A line without turns= (older shape)
 # still counts. state/daycap-reset-<lane>.txt holds a time written by the owner: only today's runs after it count, a marker dated another day is ignored
 # (a reset lasts one day), an unreadable marker resets nothing, and run.log is never touched.
+# "Today" is the LOCAL calendar day everywhere (run.log lines are stamped with local time and offset; the marker is compared by instant, its day by local date).
 function Get-RunsToday([string]$RunLog, [string]$Lane, [string]$StateDir = '') {
   if (-not (Test-Path -LiteralPath $RunLog)) { return 0 }
   if (-not $StateDir) { $StateDir = Get-LaneStateDir }

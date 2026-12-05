@@ -88,7 +88,7 @@ else {
   # JOBPILOT_PWSH, passed as a path with the /p flag of WSLENV. The stub sits in a folder with an apostrophe and a space on purpose. Nothing real is loaded.
   $u = New-TestScratch 'unit'; $savedU = @{}; foreach ($k in 'JOBPILOT_PWSH', 'JOBPILOT_HOME', 'JOBPILOT_UNIT_DIR', 'JOBPILOT_LAUNCHCTL', 'JOBPILOT_SYSTEMCTL', 'WSLENV') { $savedU[$k] = [Environment]::GetEnvironmentVariable($k) }
   $binU = Join-Path $u "it's my bin"; $null = New-Item -ItemType Directory -Force -Path $binU
-  [IO.File]::WriteAllText((Join-Path $binU 'pwsh'), "#!/bin/sh`nexit 0`n")
+  [IO.File]::WriteAllText((Join-Path $binU 'pwsh'), "#!/bin/sh`nexit 0`n"); if (-not $IsWindows) { & chmod +x (Join-Path $binU 'pwsh') }   # the unit scripts refuse a pwsh that is not executable
   $env:JOBPILOT_PWSH = Join-Path $binU 'pwsh'; $env:JOBPILOT_HOME = $null
   $env:WSLENV = 'JOBPILOT_PWSH/p:JOBPILOT_HOME' + $(if ($savedU['WSLENV']) { ":$($savedU['WSLENV'])" } else { '' })
   $pwshSeen = (& bash -c 'printf "%s" "$JOBPILOT_PWSH"' 2>&1 | Out-String).Trim()

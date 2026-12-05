@@ -43,7 +43,7 @@ foreach ($f in $files) {
   $parts = $f -split '[\x5C/]'
   if (@($parts | Where-Object { $_ -in $skipDirs }).Count) { continue }
   if ([IO.Path]::GetExtension($f).ToLowerInvariant() -in $skipExt) { continue }
-  if ((Get-Item -LiteralPath $f).Length -gt 2MB) { continue }
+  if ((Get-Item -LiteralPath $f -Force).Length -gt 2MB) { continue }
   $scanned++
   $n = 0
   foreach ($line in [IO.File]::ReadLines($f)) {

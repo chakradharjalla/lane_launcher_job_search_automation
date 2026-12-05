@@ -461,14 +461,17 @@ try {
   # a real .sh run needs jq and pwsh as well; only the paths that never reach a model are exercised here
   $jq = Get-Command jq -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($bash -and $jq) {
+    # Git Bash's dirname does not split a backslash path (the twin would find its libs next to the current folder), so hand it the script with forward slashes
+    $twinPosix = $twinSrc -replace '\\', '/'
     $c = New-Case 'sh'; $shHome = (Join-Path $c 'home') -replace '\\', '/'
     Set-Content -LiteralPath (Join-Path $c 'home/state/opencode-off.txt') -Value ''
-    & $bash.Source $twinSrc --lane score --message hi --home $shHome --pool-file ((Join-Path $c 'models.txt') -replace '\\', '/') 2>&1 | Out-Null
+    & $bash.Source $twinPosix --lane score --message hi --home $shHome --pool-file ((Join-Path $c 'models.txt') -replace '\\', '/') 2>&1 | Out-Null
     Check '.sh twin: kill switch file stops it (exit 3, nothing started)' { $LASTEXITCODE } 3
     Remove-Item (Join-Path $c 'home/state/opencode-off.txt')
-    $d = & $bash.Source $twinSrc --lane score --message hi --home $shHome --pool-file ((Join-Path $c 'models.txt') -replace '\\', '/') --repo ($c -replace '\\', '/') --catalog /nonexistent --dry-run 2>&1 | Out-String
+    $d = & $bash.Source $twinPosix --lane score --message hi --home $shHome --pool-file ((Join-Path $c 'models.txt') -replace '\\', '/') --repo ($c -replace '\\', '/') --catalog /nonexistent --dry-run 2>&1 | Out-String
+    if (-not ($d -match 'model=opencode/first-free' -and $d -match 'session=ses_lane_score')) { Write-Host "DIAG  .sh twin dry-run output: $(($d -replace '\s+', ' ').Trim())" }
     Check '.sh twin: dry run names the first pool model and the lane session' { [bool]($d -match 'model=opencode/first-free' -and $d -match 'session=ses_lane_score') } True
-  } else { Write-Host 'NOTE  jq (or bash) not found: the .sh twin was only syntax-checked, not run' }
+  } else { Write-Host 'SKIP  jq (or bash) not found: the .sh twin was only syntax-checked, not run (install jq to run the kill-switch and dry-run checks)' }
 }
 finally {
   $env:PATH = $oldPath
