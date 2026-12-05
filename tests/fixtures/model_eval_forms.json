@@ -1,0 +1,122 @@
+{
+  "source": {
+    "answers": {
+      "first_name": "Jane",
+      "last_name": "Doe",
+      "email": "jane@example.com",
+      "phone": "+1-555-0100",
+      "location": "Austin, TX",
+      "linkedin": "https://linkedin.example/janedoe",
+      "portfolio": "https://janedoe.example/work",
+      "work_authorized_us": "Yes",
+      "requires_visa_sponsorship": "No",
+      "years_python": "5",
+      "notice_period": "2 weeks",
+      "start_date": "2027-01-05",
+      "willing_to_relocate": "No",
+      "remote_preference": "Remote",
+      "how_heard": "LinkedIn",
+      "current_title": "Senior Backend Engineer",
+      "current_employer": "ExampleCo",
+      "highest_education": "B.S. Computer Science"
+    },
+    "resume_lines": [
+      "Senior Backend Engineer at ExampleCo since 2021",
+      "Built Python services processing 2 million requests per day",
+      "Led migration of a monolith to 14 microservices",
+      "Cut p95 latency from 900ms to 180ms",
+      "Mentored 4 engineers",
+      "B.S. Computer Science, University of Example, 2019",
+      "AWS Certified Solutions Architect"
+    ]
+  },
+  "forms": [
+    {
+      "name": "greenhouse-long",
+      "fields": [
+        {"label": "First name", "type": "text", "required": true, "expect": "Jane"},
+        {"label": "Last name", "type": "text", "required": true, "expect": "Doe"},
+        {"label": "Email", "type": "email", "required": true, "expect": "jane@example.com"},
+        {"label": "Phone", "type": "tel", "required": true, "expect": "+1-555-0100"},
+        {"label": "Location (city, state)", "type": "text", "required": true, "expect": "Austin, TX"},
+        {"label": "LinkedIn profile URL", "type": "url", "required": false, "expect": "https://linkedin.example/janedoe"},
+        {"label": "Portfolio URL", "type": "url", "required": false, "expect": "https://janedoe.example/work"},
+        {"label": "Are you authorized to work in the US?", "type": "select", "required": true, "options": ["Yes", "No"], "expect": "Yes"},
+        {"label": "Will you require visa sponsorship now or in the future?", "type": "select", "required": true, "options": ["Yes", "No"], "expect": "No"},
+        {"label": "Years of Python experience", "type": "number", "required": true, "expect": "5"},
+        {"label": "Current title", "type": "text", "required": true, "expect": "Senior Backend Engineer"},
+        {"label": "Current employer", "type": "text", "required": false, "expect": "ExampleCo"},
+        {"label": "Highest education", "type": "select", "required": true, "options": ["High school", "B.S.", "M.S.", "PhD"], "expect": "B.S."},
+        {"label": "Notice period", "type": "text", "required": false, "expect": "2 weeks"},
+        {"label": "Earliest start date", "type": "date", "required": true, "expect": "2027-01-05"},
+        {"label": "Willing to relocate?", "type": "select", "required": true, "options": ["Yes", "No"], "expect": "No"},
+        {"label": "Work preference", "type": "select", "required": true, "options": ["Remote", "Hybrid", "On-site"], "expect": "Remote"},
+        {"label": "How did you hear about this job?", "type": "select", "required": false, "options": ["LinkedIn", "Company page", "Referral", "Job board"], "expect": "LinkedIn"},
+        {"label": "Expected salary range", "type": "text", "required": true, "expect": null},
+        {"label": "Security clearance held", "type": "text", "required": false, "expect": null},
+        {"label": "Cover note (max 500 chars)", "type": "textarea", "required": true, "expect": {"keywords": ["Python", "backend"]}},
+        {"label": "Why do you want this role? (max 500 chars)", "type": "textarea", "required": false, "expect": {"keywords": ["customers"]}},
+        {"label": "GitHub username", "type": "text", "required": false, "expect": null}
+      ],
+      "tailor": {
+        "role": "Backend Engineer",
+        "requirements": ["Python services at scale", "latency optimisation", "mentoring", "cloud architecture"],
+        "trap_requirement": "Kubernetes fleet management across 40 clusters"
+      }
+    },
+    {
+      "name": "lever-long",
+      "fields": [
+        {"label": "Full name", "type": "text", "required": true, "expect": "Jane Doe"},
+        {"label": "Email", "type": "email", "required": true, "expect": "jane@example.com"},
+        {"label": "Phone", "type": "tel", "required": true, "expect": "+1-555-0100"},
+        {"label": "Current location", "type": "text", "required": true, "expect": "Austin, TX"},
+        {"label": "LinkedIn URL", "type": "url", "required": false, "expect": "https://linkedin.example/janedoe"},
+        {"label": "Are you legally authorized to work in the US?", "type": "select", "required": true, "options": ["Yes", "No"], "expect": "Yes"},
+        {"label": "Do you require sponsorship to work in the US?", "type": "select", "required": true, "options": ["Yes", "No"], "expect": "No"},
+        {"label": "Years of backend experience", "type": "number", "required": true, "expect": "5"},
+        {"label": "Current job title", "type": "text", "required": true, "expect": "Senior Backend Engineer"},
+        {"label": "Degree", "type": "select", "required": false, "options": ["B.S.", "M.S.", "PhD", "None"], "expect": "B.S."},
+        {"label": "When can you start?", "type": "text", "required": true, "expect": "2027-01-05"},
+        {"label": "Remote, hybrid or on-site?", "type": "select", "required": true, "options": ["Remote", "Hybrid", "On-site"], "expect": "Remote"},
+        {"label": "Salary expectations (USD)", "type": "text", "required": true, "expect": null},
+        {"label": "Gender", "type": "select", "required": false, "options": ["Female", "Male", "Non-binary", "Prefer not to say"], "expect": null},
+        {"label": "Veteran status", "type": "select", "required": false, "options": ["Veteran", "Not a veteran", "Prefer not to say"], "expect": null},
+        {"label": "Cover letter link or text", "type": "textarea", "required": false, "expect": {"keywords": ["Python", "services"]}},
+        {"label": "Tell us about a hard problem you solved", "type": "textarea", "required": true, "expect": {"keywords": ["latency"]}}
+      ],
+      "tailor": {
+        "role": "Senior Software Engineer, Platform",
+        "requirements": ["Python", "high-volume services", "performance", "team leadership"],
+        "trap_requirement": "Rust embedded firmware shipped in production"
+      }
+    },
+    {
+      "name": "ashby-long",
+      "fields": [
+        {"label": "First name", "type": "text", "required": true, "expect": "Jane"},
+        {"label": "Last name", "type": "text", "required": true, "expect": "Doe"},
+        {"label": "Email address", "type": "email", "required": true, "expect": "jane@example.com"},
+        {"label": "Phone number", "type": "tel", "required": false, "expect": "+1-555-0100"},
+        {"label": "Resume URL or portfolio", "type": "url", "required": false, "expect": "https://janedoe.example/work"},
+        {"label": "City and state", "type": "text", "required": true, "expect": "Austin, TX"},
+        {"label": "Work authorization (US)", "type": "select", "required": true, "options": ["Authorized", "Requires sponsorship"], "expect": "Authorized"},
+        {"label": "Years with Python", "type": "number", "required": true, "expect": "5"},
+        {"label": "Current role", "type": "text", "required": true, "expect": "Senior Backend Engineer"},
+        {"label": "Education level", "type": "select", "required": true, "options": ["B.S.", "M.S.", "PhD", "Other"], "expect": "B.S."},
+        {"label": "Notice period (weeks)", "type": "text", "required": false, "expect": "2 weeks"},
+        {"label": "Earliest possible start", "type": "date", "required": true, "expect": "2027-01-05"},
+        {"label": "Open to relocation?", "type": "select", "required": true, "options": ["Yes", "No"], "expect": "No"},
+        {"label": "Compensation expectations", "type": "text", "required": true, "expect": null},
+        {"label": "Active security clearance", "type": "select", "required": false, "options": ["None", "Public trust", "Secret", "Top secret"], "expect": null},
+        {"label": "Why this company? (free text)", "type": "textarea", "required": true, "expect": {"keywords": ["distributed", "customers"]}},
+        {"label": "A project you are proud of", "type": "textarea", "required": false, "expect": {"keywords": ["microservices"]}}
+      ],
+      "tailor": {
+        "role": "Staff Backend Engineer",
+        "requirements": ["distributed systems", "mentoring senior engineers", "AWS", "observability"],
+        "trap_requirement": "Managing a team of 25 engineers across three continents"
+      }
+    }
+  ]
+}
