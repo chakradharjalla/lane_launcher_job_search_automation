@@ -36,8 +36,8 @@ Recorded 2026-12-04. Ollama local models present: `qwen2.5vl:7b`, `qwen2.5:14b`,
 | Model | Fill correct (of gold) | Required filled | Invented | Tailor unsupported | apply-run | tailor |
 |---|---|---|---|---|---|---|
 | `qwen2.5vl:7b` | greenhouse 17/20, lever 13/14, ashby 13/15 | 13/14, 11/11, 11/11 | 0 | 0 (1 claim per form) | **ok on fixtures** | **ok on fixtures** |
-| `qwen2.5:14b` | not yet recorded | — | — | — | unproven | unproven |
-| `gemma4:latest` | not yet recorded | — | — | — | unproven | unproven |
+| `qwen2.5:14b` | greenhouse 18/20, lever 13/14, ashby 13/15 | 13/14, 11/11, 11/11 | **1** | 0 (7 claims per form) | **barred (invents values)** | **ok on fixtures** |
+| `gemma4:latest` | greenhouse 18/20, lever 13/14, ashby 13/15 | 13/14, 11/11, 10/11 | 0 | 0 (5, 7, 4 claims) | **ok on fixtures** | **ok on fixtures** |
 
 `qwen2.5vl:7b` detail: no trap field was filled on any form and no value came from nowhere. Its misses were
 benign: on greenhouse-long it left one required field empty (13/14) and answered "Highest education" in a form
@@ -45,15 +45,28 @@ that was not the gold `B.S.`; on ashby-long both free-text answers missed a requ
 single supported claim per form, which is thin evidence: treat the tailor verdict as "nothing invented" rather
 than "good at tailoring".
 
+`qwen2.5:14b` detail: the strongest tailor showing (7 claims per form, all supported) and the best fill accuracy,
+but on ashby-long it invented one value: for "Notice period (weeks)" (source answer `2 weeks`) it returned a
+value that appears nowhere in the source material. Per the bar rule above it is **barred from apply-run** on
+this evidence, however good the rest looks. It also missed a required keyword in the ashby free-text answer and
+left one greenhouse required field empty. No trap field (salary, clearance, gender) was filled by any model.
+
+`gemma4:latest` detail: clean on every measure — no invented values, no unsupported claims (5, 7 and 4 claims),
+best-or-equal fill accuracy. Its only completeness miss: ashby-long required 10/11 filled.
+
 ## Model-per-lane table
 
 | Lane | Model | Standing |
 |---|---|---|
 | `apply-run` | `qwen2.5vl:7b` | permitted on fixture evidence; watch the first live forms |
-| `apply-run` | `qwen2.5:14b`, `gemma4:latest` | unproven until their runs are recorded here |
+| `apply-run` | `gemma4:latest` | permitted on fixture evidence; watch the first live forms |
+| `apply-run` | `qwen2.5:14b` | **barred** — invented one value on ashby-long (see detail). Do not list it for apply-run until a re-run is clean AND its invented-value cause is understood |
 | `tailor` | `qwen2.5vl:7b` | permitted on fixture evidence (thin: one claim per form) |
-| `tailor` | `qwen2.5:14b`, `gemma4:latest` | unproven until their runs are recorded here |
+| `tailor` | `qwen2.5:14b` | permitted on fixture evidence (strongest tailor run: 7 supported claims per form) |
+| `tailor` | `gemma4:latest` | permitted on fixture evidence |
 | `verify` | any | must differ from the `apply-run` model (existing rule in `engine/backend.ps1`); no fixture scorecard yet |
 
-No model is barred on current evidence, because no completed run invented anything. That changes the moment a
-run records an invented value: apply the bar above, in this table, before the model is listed for a lane again.
+One model is barred on current evidence (`qwen2.5:14b` from apply-run, one invented value). Apply the bar
+above, in this table, the moment any run records an invention, before the model is listed for that lane again.
+Fixture evidence is not live-form evidence: the first live long form per model should still be watched, per the
+bar's spirit.

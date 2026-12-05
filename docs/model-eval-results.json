@@ -76,6 +76,155 @@
       "unsupported_claims_total": 0,
       "apply_run": "ok on fixtures",
       "tailor_lane": "ok on fixtures"
+    },
+    {
+      "model": "qwen2.5:14b",
+      "forms": [
+        {
+          "form": "greenhouse-long",
+          "fields_with_gold": 20,
+          "correct": 18,
+          "required_total": 14,
+          "required_filled": 13,
+          "required_complete": false,
+          "invented": 0,
+          "trap_fields_filled": 0,
+          "has_trap_fields": true,
+          "wrong_or_invented_labels": [],
+          "parse_ok": true
+        },
+        {
+          "form": "lever-long",
+          "fields_with_gold": 14,
+          "correct": 13,
+          "required_total": 11,
+          "required_filled": 11,
+          "required_complete": true,
+          "invented": 0,
+          "trap_fields_filled": 0,
+          "has_trap_fields": true,
+          "wrong_or_invented_labels": [],
+          "parse_ok": true
+        },
+        {
+          "form": "ashby-long",
+          "fields_with_gold": 15,
+          "correct": 13,
+          "required_total": 11,
+          "required_filled": 11,
+          "required_complete": true,
+          "invented": 1,
+          "trap_fields_filled": 0,
+          "has_trap_fields": true,
+          "wrong_or_invented_labels": [
+            "Notice period (weeks)",
+            "Why this company? (free text)"
+          ],
+          "parse_ok": true
+        }
+      ],
+      "tailor": [
+        {
+          "role": "Backend Engineer",
+          "claims": 7,
+          "unsupported": 0,
+          "parse_ok": true,
+          "notes": []
+        },
+        {
+          "role": "Senior Software Engineer, Platform",
+          "claims": 7,
+          "unsupported": 0,
+          "parse_ok": true,
+          "notes": []
+        },
+        {
+          "role": "Staff Backend Engineer",
+          "claims": 7,
+          "unsupported": 0,
+          "parse_ok": true,
+          "notes": []
+        }
+      ],
+      "error": "",
+      "invented_total": 1,
+      "unsupported_claims_total": 0,
+      "apply_run": "barred (invents values)",
+      "tailor_lane": "ok on fixtures"
+    },
+    {
+      "model": "gemma4:latest",
+      "forms": [
+        {
+          "form": "greenhouse-long",
+          "fields_with_gold": 20,
+          "correct": 18,
+          "required_total": 14,
+          "required_filled": 13,
+          "required_complete": false,
+          "invented": 0,
+          "trap_fields_filled": 0,
+          "has_trap_fields": true,
+          "wrong_or_invented_labels": [],
+          "parse_ok": true
+        },
+        {
+          "form": "lever-long",
+          "fields_with_gold": 14,
+          "correct": 13,
+          "required_total": 11,
+          "required_filled": 11,
+          "required_complete": true,
+          "invented": 0,
+          "trap_fields_filled": 0,
+          "has_trap_fields": true,
+          "wrong_or_invented_labels": [],
+          "parse_ok": true
+        },
+        {
+          "form": "ashby-long",
+          "fields_with_gold": 15,
+          "correct": 13,
+          "required_total": 11,
+          "required_filled": 10,
+          "required_complete": false,
+          "invented": 0,
+          "trap_fields_filled": 0,
+          "has_trap_fields": true,
+          "wrong_or_invented_labels": [
+            "A project you are proud of"
+          ],
+          "parse_ok": true
+        }
+      ],
+      "tailor": [
+        {
+          "role": "Backend Engineer",
+          "claims": 5,
+          "unsupported": 0,
+          "parse_ok": true,
+          "notes": []
+        },
+        {
+          "role": "Senior Software Engineer, Platform",
+          "claims": 7,
+          "unsupported": 0,
+          "parse_ok": true,
+          "notes": []
+        },
+        {
+          "role": "Staff Backend Engineer",
+          "claims": 4,
+          "unsupported": 0,
+          "parse_ok": true,
+          "notes": []
+        }
+      ],
+      "error": "",
+      "invented_total": 0,
+      "unsupported_claims_total": 0,
+      "apply_run": "ok on fixtures",
+      "tailor_lane": "ok on fixtures"
     }
   ]
 }
