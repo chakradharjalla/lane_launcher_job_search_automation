@@ -69,9 +69,27 @@ try {
   $rl = ConvertFrom-RunLine ((Get-RunLines $h5) | Select-Object -Last 1)
   Check 'engine-off: exit 0, skipped-killswitch with cause engine-off, no status or heartbeat written' { "$($r.Code)/$($rl.status)/$($rl.cause)/$(Test-Path -LiteralPath (Join-Path $h5 'state/watchdog-last-run.txt'))" } '0/skipped-killswitch/engine-off/False'
 
-  # source guards: no model, browser, python, HTTP or gates writes; fixed state paths under the home
+  # optional heartbeat ping: off by default, recorded when the URL is unreachable, never fails the pass
+  $h6 = Join-Path $scratch 'pingoff'
+  Seed-Fresh $h6 @()
+  $null = Invoke-Watchdog $h6
+  Check 'no heartbeat-url.txt: heartbeat line says ping=off' { (Get-Content -Raw -LiteralPath (Join-Path $h6 'state/watchdog-last-run.txt')) -match 'ping=off' } True
+  $h7 = Join-Path $scratch 'pingfail'
+  Seed-Fresh $h7 @()
+  $null = New-Item -ItemType Directory -Force -Path (Join-Path $h7 'state')
+  [IO.File]::WriteAllText((Join-Path $h7 'state/heartbeat-url.txt'), "http://127.0.0.1:1/ping`n")
+  $r = Invoke-Watchdog $h7
+  Check 'heartbeat-url.txt unreachable: exit 0 and ping=fail recorded, pass still completes' { "$($r.Code)/$((Get-Content -Raw -LiteralPath (Join-Path $h7 'state/watchdog-last-run.txt')) -match 'ping=fail')" } '0/True'
+  $h8 = Join-Path $scratch 'pingbad'
+  $null = New-Item -ItemType Directory -Force -Path (Join-Path $h8 'state')
+  [IO.File]::WriteAllText((Join-Path $h8 'state/heartbeat-url.txt'), "not a url`n")
+  $null = Invoke-Watchdog $h8
+  Check 'heartbeat-url.txt not a URL: ping=bad-url and no request is attempted' { (Get-Content -Raw -LiteralPath (Join-Path $h8 'state/watchdog-last-run.txt')) -match 'ping=bad-url' } True
+
+  # source guards: no model, browser or python; the only HTTP call is the gated heartbeat ping
   $src = Get-Content -Raw -LiteralPath $script
-  Check 'the watchdog never starts a browser, calls a model or makes an HTTP call' { $src -notmatch 'start-browser|Invoke-WebRequest|Invoke-RestMethod|opencode|ollama|python' } True
+  Check 'the watchdog never starts a browser, calls a model or uses python' { $src -notmatch 'start-browser|opencode|ollama|python' } True
+  Check 'the only HTTP call is the heartbeat-url.txt-gated ping' { ($src -match 'heartbeat-url\.txt') -and (@([regex]::Matches($src, 'Invoke-WebRequest')).Count -eq 1) -and ($src -notmatch 'Invoke-RestMethod') } True
   Check 'the watchdog writes only inside the job home state' { ($src -match 'state/watchdog') -and ($src -notmatch 'Set-Content.*run\.log|Out-File') } True
 } finally { Remove-TestScratch $scratch }
 Complete-Test

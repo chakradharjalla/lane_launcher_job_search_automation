@@ -22,9 +22,11 @@
 
   The watchdog cannot alert when the whole machine is off, asleep or signed out (its own task will not run either).
   That last gap needs an external dead-man's switch: point a free heartbeat monitor (or Uptime Kuma on other
-  infrastructure) at the mtime of state/watchdog-last-run.txt, or ping a heartbeat URL from a pass you trust, and a
-  missing ping alerts your phone. See docs/WIRING-GUIDE.md section 10. Tasks run interactive-logon only, so the
-  machine must be awake and signed in; the watchdog is how you find out it was not.
+  infrastructure) at the mtime of state/watchdog-last-run.txt, and a missing beat alerts your phone. Optionally the
+  watchdog can ping for you: put ONE http(s) URL in state/heartbeat-url.txt (your monitor's ping endpoint, in the
+  private home like submitter.txt) and every pass GETs it (10 s timeout; the result is recorded as ping=ok|fail in
+  the heartbeat line and never fails the pass). No file, no ping: ping=off. See docs/WIRING-GUIDE.md section 10.
+  Tasks run interactive-logon only, so the machine must be awake and signed in; the watchdog is how you find out it was not.
 
   Stops quietly (skipped-killswitch, exit 0) while state/engine-off.txt exists. Exit 0 whenever the pass ran.
   One line goes to stdout and to logs/run.log (lane=watchdog). No interpreter pass is needed: the shared home
@@ -103,7 +105,17 @@ foreach ($n in $names) {
 }
 $null = New-Item -ItemType Directory -Force -Path $stateDir
 [IO.File]::WriteAllText($statusFile, ($next | ConvertTo-Json -Depth 3) + "`n")
-[IO.File]::WriteAllText((Join-Path $stateDir 'watchdog-last-run.txt'), ('{0} checked={1} missed={2}' -f $nowOff.ToString('yyyy-MM-ddTHH:mm:sszzz'), $names.Count, $missed.Count) + "`n")   # heartbeat: point an external monitor at this file's mtime
+# Optional external heartbeat ping: only when the owner wrote state/heartbeat-url.txt (one URL, in the private home,
+# same trust as submitter.txt). Off by default; a failed ping never fails the pass, it is recorded in the heartbeat line.
+$ping = 'off'
+$urlFile = Join-Path $stateDir 'heartbeat-url.txt'
+if (Test-Path -LiteralPath $urlFile) {
+  $u = (Get-Content -Raw -LiteralPath $urlFile).Trim()
+  if ($u -match '^https?://\S+$') {
+    try { $null = Invoke-WebRequest -Uri $u -TimeoutSec 10 -UseBasicParsing -ErrorAction Stop; $ping = 'ok' } catch { $ping = 'fail' }
+  } else { $ping = 'bad-url' }
+}
+[IO.File]::WriteAllText((Join-Path $stateDir 'watchdog-last-run.txt'), ('{0} checked={1} missed={2} ping={3}' -f $nowOff.ToString('yyyy-MM-ddTHH:mm:sszzz'), $names.Count, $missed.Count, $ping) + "`n")   # heartbeat: point an external monitor at this file's mtime, or set heartbeat-url.txt and let it ping for you
 
 if ($missed.Count) { Stop-Run 'ran' 'missed-runs' " missed=$($missed.Count) checked=$($names.Count) names=$($missed -join ',')" }
 Stop-Run 'ran-idle' '' " missed=0 checked=$($names.Count)"
