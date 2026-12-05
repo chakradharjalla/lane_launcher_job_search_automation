@@ -138,7 +138,7 @@ Skip the parts that do not apply to the setup you chose above.
 
 - **Claude plan (`backend=max`):** install Claude Code, sign in once (`claude` in a terminal), then write `backend=max` in `~/.jobpilot/state/lane-backend.txt`.
 - **Free pool:** install OpenCode (<https://opencode.ai/docs/>), then run `opencode models` and note which models are free today (names change every few weeks). Open `engine/opencode/models.txt` in this project. The example lines arrive commented out with `#`: remove the `#` on the models you have (and put the name you saw in place of the example one), best first.
-- **A model on your own computer** (needed for personal-data lanes on the free setup): install Ollama, then open <https://ollama.com/library>, pick a model that supports **tools** and fits your memory, and run `ollama pull <name>`. Add the line `ollama/<name>` to `engine/opencode/models.txt`. Add **two different local models** if you can: the checker lane refuses to use the same model that filled the form.
+- **A model on your own computer** (needed for personal-data lanes on the free setup): install Ollama, then open <https://ollama.com/library>, pick a model that supports **tools** and fits your memory, and run `ollama pull <name>`. Add the line `ollama/<name>` to `engine/opencode/models.txt`. Add **two different local models** if you can: the checker lane refuses to use the same model that filled the form. Not every small model is safe on long forms: [`docs/model-eval.md`](docs/model-eval.md) scores the ones tested here (one tested model, `qwen2.5:14b`, invented a free-text answer and is barred from form-filling there), and the harness (`engine/tools/model_eval.py`) can score any model you pull.
 
 See what the engine will use for each lane (offline, changes nothing):
 ```bash
@@ -147,13 +147,13 @@ pwsh -NoProfile -File engine/backend.ps1 status
 
 ### Step 7. Start the dedicated browser and sign in once
 
-Job Pilot drives its **own** Chrome window, never your everyday one (recent Chrome versions refuse remote control of your normal profile, and this keeps your own browsing separate).
+Job Pilot drives its **own** browser window, never your everyday one (recent Chrome versions refuse remote control of your normal profile, and this keeps your own browsing separate). It uses Chrome when installed, and falls back to Microsoft Edge when Chrome is not there.
 
 ```bash
 pwsh -NoProfile -File engine/start-browser.ps1
 ```
 
-A new Chrome window opens. In it, **sign in by hand** to the job sites you use (you do this once; the window remembers). Leave the window open (you can minimise it). Job Pilot never types your passwords: when a site asks for a login or a code, it parks that one job and asks you.
+A new browser window opens. In it, **sign in by hand** to the job sites you use (you do this once; the window remembers). Leave the window open (you can minimise it). Job Pilot never types your passwords: when a site asks for a login or a code, it parks that one job and asks you. Once scheduled, the `browser-up` job reopens this window every morning before the lanes run, so you do not have to remember.
 
 Want to see the command without starting anything? Add `-PlanOnly`.
 
@@ -176,13 +176,13 @@ Want to see the command without starting anything? Add `-PlanOnly`.
 
    You can run these again safely: a task that already exists is never replaced, and with `-Enable` / `--enable` it is switched on.
 
-Your computer must be **awake and signed in** at the scheduled times (the browser needs your session). On a laptop, plug it in and switch off sleep while it runs.
+Your computer must be **awake and signed in** at the scheduled times (the browser needs your session). On a laptop, plug it in and switch off sleep while it runs. Two scheduler jobs help here: `browser-up` (daily, opens the dedicated browser before the lanes) and `watchdog` (hourly, writes an alert to `~/.jobpilot/state/watchdog-alerts.md` if any lane or job has gone silent — check there first when something seems not to run; the watchdog itself cannot alert while the machine is off, so it can also ping a heartbeat URL you configure in `state/heartbeat-url.txt`).
 
 ### Step 9 (optional). Let it submit for you
 
 Out of the box Job Pilot **prepares everything and submits nothing**: it finds, scores, tailors, fills the form in a dry run, and checks it. Ready jobs wait for you. You can apply by hand, using what it prepared.
 
-To let it press Submit itself, you must provide a **submitter**: a small command you trust that opens the filled form and presses the button. This project now ships one for Greenhouse, `engine/submitter/greenhouse_submitter.py`, and a person-run command that builds the packet and hands it to the door: `pwsh -NoProfile -File engine/submit.ps1 -Job <id> -Snapshot <filled form.json> -Url <page url>`. **It has never been run against a live portal**, so try it on one job while you watch, and apply by hand until you trust it. You can also write your own submitter. Either way, put the command on one line in `~/.jobpilot/state/submitter.txt`. The full contract (how it is called, the timeout, what it checks before clicking) is in [`docs/WIRING-GUIDE.md`](docs/WIRING-GUIDE.md). Even then the **door** applies every check first: daily caps, an excluded-companies list, the kill switches, "the form is the same one that was checked", and "this job was not already submitted".
+To let it press Submit itself, you must provide a **submitter**: a small command you trust that opens the filled form and presses the button. This project now ships one (`engine/submitter/greenhouse_submitter.py`, the filename is historical) that works on Greenhouse, Lever and Ashby application pages, and a person-run command that builds the packet and hands it to the door: `pwsh -NoProfile -File engine/submit.ps1 -Job <id> -Snapshot <filled form.json> -Url <page url>`. **It has been proved against a real browser on a local practice page, but never against a live portal**, so try it on one job while you watch, and apply by hand until you trust it. You can also write your own submitter. Either way, put the command on one line in `~/.jobpilot/state/submitter.txt`. The full contract (how it is called, the timeout, what it checks before clicking) is in [`docs/WIRING-GUIDE.md`](docs/WIRING-GUIDE.md). Even then the **door** applies every check first: daily caps, an excluded-companies list, the kill switches, "the form is the same one that was checked", and "this job was not already submitted".
 
 With no `state/submitter.txt`, the submit command and the submit runner both refuse in plain words: nothing can press Submit, so a person must.
 
@@ -239,6 +239,7 @@ A switch is just a file in `~/.jobpilot/state/` (`engine-off.txt`, `apply-off.tx
 | `gates-invalid` | `queue/gates.json` has a typo. Compare with `queue/gates.careful.example.json`. |
 | `answers.yaml line N: ...` | A formatting slip on that line. See the rules in [`templates/README.md`](templates/README.md). |
 | Nothing happens at the scheduled times | The tasks are registered **off** until you add `-Enable` (`--enable`). Your computer must be awake and signed in. Look at `engine/status.ps1`. |
+| `~/.jobpilot/state/watchdog-alerts.md` has an entry | The hourly `watchdog` job noticed a lane or job that stopped writing to `run.log` (a task never enabled, a sleeping or signed-out machine, a dead scheduler). The entry names the lane and its last-seen time; fix that task, then the alert clears itself once the lane runs again. |
 | Something looks wrong and you are unsure | Run the stop button (`-Name engine -On`) first, then look at `~/.jobpilot/logs/run.log` (one line per lane start, with the reason). |
 
 ## Remove everything
@@ -260,10 +261,12 @@ A scheduler wakes a small, tightly fenced assistant (a "lane") at set times. Eac
 | `tailor` | Rewrites your résumé for one job, using only facts from your `resume.md`. A checker refuses any invented number, date or name. |
 | `apply-run` | Fills the application form (it cannot click or press keys). |
 | `verify` | A different model double-checks the filled form. |
-| `followup` | Reads replies and moves each job through its stages (applied, screening, interview, offer, rejected, no reply). Drafts only. |
+| `followup` | Reads replies and moves each job through its stages (applied, screening, interview, offer, rejected, no reply). Drafts only. It can only read mail if you set up the read-only mailbox below. |
 | `interview-prep` | Prepares notes for jobs at the interview stage. Drafts only. |
 
-Three more jobs run on timers with **no model**: `ats-discover` (reads the public job boards you listed, five times a day), `ghost-sweep` (daily: an application with no reply for 21 days is closed as ghosted) and `weekly-analytics` (Mondays: a plain-text report of your funnel in `~/.jobpilot/logs/`).
+Other jobs run on timers with **no model**: `ats-discover` (reads the public job boards you listed, five times a day), `ghost-sweep` (daily: an application with no reply for 21 days is closed as ghosted), `weekly-analytics` (Mondays: a plain-text report of your funnel in `~/.jobpilot/logs/`), `browser-up` (daily: opens the dedicated browser before the lanes), `mail-scan` (daily, only if you set up the mailbox below: reads new mail and records which reply belongs to which job, so a replied job is never mistaken for a ghost) and `watchdog` (hourly: alerts you in `state/watchdog-alerts.md` when a lane or job has gone silent).
+
+**The mailbox is optional and read-only.** If you create a separate job-search email account and put its IMAP details in `~/.jobpilot/state/mailbox.json` (see [`docs/TOOLS.md`](docs/TOOLS.md)), the follow-up lane can read verification emails and employer replies through a read-only mailbox tool. It can never send, reply, move or delete mail, it never marks messages as read, and it never shows a verification code or link to a model — that step still parks the job for you by hand. With no mailbox file, everything works as before: the follow-up lane simply cannot see replies, and jobs that need a code park as `needs-human`.
 
 **Models propose; scripts dispose.** Anything that cannot be undone (submitting, caps, the job list, passwords, the stop buttons) is done by plain deterministic code, not by a model. No lane is given a click or key-press tool at all, so only the **submitter** you configure can ever press Submit, and only after the door's checks.
 
@@ -287,15 +290,17 @@ Principles that never bend:
 | `setup.ps1`, `setup.sh` | First-run check and home-folder setup. |
 | `engine/launch-lane.ps1`, `engine/lib/` | The lane launcher: lock, memory and disk floor, kill switches, day cap, run log, backend choice. |
 | `engine/opencode/` | The free-model adapter (pool, rotation, cooldown, cost tripwire). `.ps1` and `.sh` twins. |
-| `engine/tools/` | Ledger (SQLite), validator, evaluator, follow-up state machine, review desk, ingest screening, ATS discovery, weekly analytics, and the MCP tool servers each lane gets. Python 3.11, standard library only. |
+| `engine/tools/` | Ledger (SQLite), validator, evaluator, follow-up state machine, review desk, ingest screening, ATS discovery, the read-only mailbox reader (`mailbox_reader.py` + `mailbox_mcp.py`, tools only when a mailbox is configured), the local-model scorecard harness (`model_eval.py`), weekly analytics, and the MCP tool servers each lane gets. Python 3.11, standard library only. |
 | `engine/door/apply_door.py` | The only path that may submit. |
 | `engine/submit-ready.ps1` | The submit runner that hands ready jobs to the door (refuses in plain words with no submitter). |
 | `engine/submit.ps1` | The person-run submit command: builds the packet and hands one job to the door. |
-| `engine/submitter/` | The Greenhouse submitter (one attempt, receipt and evidence, never retried) and its standard-library DevTools transport. |
+| `engine/submitter/` | The shipped submitter for Greenhouse, Lever and Ashby application pages (one attempt, receipt and evidence, never retried) and its standard-library DevTools transport. |
+| `engine/pipeline-medic.ps1` | Deterministic first-pass diagnosis of a failed job log (counts only, from `engine/qa-checks.json`); never retries or posts anywhere. |
+| `CLAUDE.md`, `AGENTS.md` | Token-saving working rules for coding agents in this repo (rtk, graph-first reading, targeted tests): they load automatically for Claude Code and OpenCode sessions here. |
 | `engine/register/` | Scheduler registration for Windows, macOS and Linux (`register-all` registers everything). |
 | `queue/gates.json` | Policy as data: caps, excluded companies and sites, gated questions. `queue/gates.careful.example.json` is a stricter version. |
 | `lanes/`, `agents/` | The lane briefs and agent roles. |
-| `docs/` | The wiring guide, architecture, tools and test references, and verified facts. |
+| `docs/` | The wiring guide, architecture, tools and test references, verified facts, the live ATS field-name check (`ats-live-check.md`), the local-model scorecard (`model-eval.md`) and the tooling audit (`tooling-audit.md`). Also [`docs/05-JOB-PILOT-GUIDE-v5.md`](docs/05-JOB-PILOT-GUIDE-v5.md), the standalone cousin guide for family members; it was written against an earlier commit, so where its status table and [`docs/WIRING-GUIDE.md`](docs/WIRING-GUIDE.md) disagree, the wiring guide is current. |
 | `templates/` | The starter profile files. |
 | `graphify-out/` | A generated map of the code (open `graph.html`, read `GRAPH_REPORT.md`). |
 
@@ -306,6 +311,8 @@ pwsh -NoProfile -File run-all-tests.ps1
 python3 -I -m unittest discover -s tests/py        # Windows: python -I -m unittest discover -s tests/py
 pwsh -NoProfile -File scripts/scan-identifiers.ps1   # checks that no personal identifier is in the repo
 ```
+
+Currently 45 PowerShell test files and 810 Python tests, all offline (no model, no browser needed). One test is opt-in: `tests/py/test_submitter_live_browser.py` drives a real browser against a local practice page and is skipped unless you set `JOBPILOT_LIVE_BROWSER_TEST=1`.
 
 More: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/WIRING-GUIDE.md`](docs/WIRING-GUIDE.md), [`SOURCES.md`](SOURCES.md) (where each part came from), [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), [`SECURITY.md`](SECURITY.md), [`CONTRIBUTING.md`](CONTRIBUTING.md). A note on a tool we checked and do not use: [`docs/OPENCLAW.md`](docs/OPENCLAW.md).
 
