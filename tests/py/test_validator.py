@@ -56,6 +56,16 @@ class ValidatorTest(unittest.TestCase):
     def test_custom_answer_passes(self):
         self.assertEqual(check([f("Why us", "Because ExampleCo builds useful things.", source="custom")])["overall"], "PASS")
 
+    def test_long_custom_textarea_passes_as_free_text(self):
+        # issue #13: a required cover-note textarea is new prose; the claims gate, not tracing, checks it
+        long_text = "Dear team, I built data pipelines at ExampleCo for six years and would love to join yours."
+        self.assertEqual(self.reason([f("Cover note", long_text, source="custom", type="textarea")]), "ok-custom-free-text")
+        # boundary: short textarea text still has to trace, and a long TEXT field is not free text
+        self.assertEqual(self.reason([f("Cover note", "hi", source="custom", type="textarea")]), "value-not-in-answers")
+        self.assertEqual(self.reason([f("Cover note", long_text, source="custom", type="text")]), "value-not-in-answers")
+        # gated textarea still goes through the gated branch, never free text
+        self.assertEqual(self.reason([f("Expected salary", long_text, source="custom", type="textarea")], answers={"salary": {"expected_min": None}}), "needs-answer:salary")
+
     def test_resume_source_checked_against_resume_text(self):
         self.assertEqual(check([f("Last employer", "ExampleCo", source="resume")], resume="Worked at ExampleCo")["overall"], "PASS")
         self.assertEqual(self.reason([f("Last employer", "OtherCo", source="resume")], resume="Worked at ExampleCo"), "value-not-in-resume")

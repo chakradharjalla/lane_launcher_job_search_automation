@@ -272,6 +272,11 @@ def validate(fields, answers, gates, resume_text=None):
         elif src == "resume":
             ok = resume_text is None or re.search(r"(?<!\w)" + re.escape(norm(value)) + r"(?!\w)", norm(resume_text)) is not None
             why = ("resume-unchecked" if resume_text is None else "ok") if ok else "value-not-in-resume"
+        elif src == "custom" and str(f.get("type") or "").lower() == "textarea" and len(str(value)) > 40:
+            # Long free text (a cover note) is new prose by design: no answers leaf can hold it and lanes
+            # cannot write answers.yaml. Its truthfulness gate is claims_check on the staged cover-note.md
+            # (enforced at mark_queued), not this trace. Short custom answers still must trace above.
+            ok, why = True, "ok-custom-free-text"
         else:
             ok = norm(value) in known
             why = "ok" if ok else "value-not-in-answers"
