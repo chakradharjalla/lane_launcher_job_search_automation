@@ -88,7 +88,7 @@ git clone https://github.com/chakradharjalla/lane_launcher_job_search_automation
 cd lane_launcher_job_search_automation
 ```
 
-No Git? On the project's web page choose **Code, then Download ZIP**, unzip it, and open a terminal in that folder.
+No Git? On the project's web page choose **Code, then Download ZIP**, unzip it, and open a terminal in that folder. The history uses Git's newer SHA-256 format, so an old Git can fail to clone it (see [troubleshooting](#something-went-wrong-troubleshooting)); the ZIP always works.
 
 ### Step 4. Run the setup script
 
@@ -225,6 +225,7 @@ A switch is just a file in `~/.jobpilot/state/` (`engine-off.txt`, `apply-off.tx
 | `pwsh: command not found` or "not recognized" | PowerShell 7 is not installed, or you must open a **new** terminal window after installing it. See [Step 2](#step-2-get-powershell-7). |
 | "running scripts is disabled" or "is not digitally signed" (Windows) | A ZIP download blocks scripts. Run `pwsh -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1`, or unblock the folder once: `Get-ChildItem -Recurse . \| Unblock-File`. |
 | `python` opens the Microsoft Store (Windows) | The Store "alias" is in the way. Install Python with `winget install --id Python.Python.3.13 --source winget`, open a **new** window, and check `python --version`. (Settings, Apps, Advanced app settings, App execution aliases: switch off the two "python" entries.) |
+| `git clone` stops with "object format", "mismatched algorithms" or "couldn't find remote ref" | Your Git is too old for the SHA-256 history this project uses. Update it (`winget upgrade Git.Git` on Windows, `brew install git` on Mac, your distribution's package on Linux), open a new terminal, check `git --version` (this was tested with 2.55), and clone again. Or use **Download ZIP** from [Step 3](#step-3-download-this-project). |
 | Mac asks to install "command line developer tools" | Click **Install** (a few minutes), then run the command again. This gives you Git and Python. |
 | `python3: command not found` (Mac and Linux) | `brew install python@3.13` (Mac) or your distribution's `python3` package, then open a new terminal. |
 | Setup says **FAIL** for something | Each FAIL says what is wrong, why it matters and the exact command to fix it for your system. Run that command, then run setup again. |
