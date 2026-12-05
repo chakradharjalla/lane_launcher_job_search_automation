@@ -166,6 +166,14 @@ class DecideTest(unittest.TestCase):
         rec = good(fit_score=2.0, legitimacy={"verdict": "suspicious", "signals": []}, recommend="human-review")
         self.assertEqual(evaluate.decide(rec)["status"], "skipped")
 
+    def test_location_not_ok_never_goes_straight_to_apply(self):
+        # found 2026-12-05 (e2e run): a record with location_ok=false and recommend=apply used to become `scored`; only the verify lane caught it
+        dims = dict(good()["dimensions"], location_ok=False)
+        d = evaluate.decide(good(dimensions=dims, recommend="apply"))
+        self.assertEqual((d["recommend"], d["status"], d["rule"], d["overridden"]), ("human-review", "needs-human", "location", True))
+        self.assertEqual(evaluate.decide(good(dimensions=dims, recommend="skip"))["status"], "skipped")  # already cautious: left alone
+        self.assertEqual(evaluate.decide(good(dimensions=dims, fit_score=2.0, recommend="apply"))["rule"], "below-floor")
+
     def test_the_model_can_only_be_more_cautious(self):
         self.assertEqual(evaluate.decide(good(fit_score=4.9, recommend="skip"))["status"], "skipped")
         d = evaluate.decide(good(fit_score=4.9, recommend="human-review"))

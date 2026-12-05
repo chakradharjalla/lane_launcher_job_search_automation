@@ -114,6 +114,8 @@ def decide(record, min_score=4.0, excluded=False):
     elif record["legitimacy"]["verdict"] == "suspicious":
         final, rule = "human-review", "suspicious"
         reason = "suspicious legitimacy: " + "; ".join(record["legitimacy"]["signals"])[:200]
+    elif model == "apply" and not record["dimensions"]["location_ok"]:  # the model contradicts itself: apply on a place it says does not fit
+        final, rule, reason = "human-review", "location", "location_ok is false but the model recommends apply"
     else:
         final, rule, reason = model, "model", f"model recommends {model}: {record['reasons'][0]}"
     return {"job_id": record["job_id"], "recommend": final, "status": STATUS_FOR[final], "score": round(fit * 20),
