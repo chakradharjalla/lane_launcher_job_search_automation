@@ -56,6 +56,7 @@ class AihawkSubmitterTest(unittest.TestCase):
         ledger.add_application(self.conn, "j1")
         self.app = ledger.current_application(self.conn, "j1")
         ledger.set_app_status(self.conn, self.app["id"], "validated", form_hash=HASH)
+        ledger.record_check(self.conn, "j1", "validator", HASH, "PASS")
 
     def door_marked(self):
         """What the door does before it runs the submitter."""
@@ -139,6 +140,24 @@ class AihawkSubmitterTest(unittest.TestCase):
                 os.environ.pop("AIHAWK_DRY_RUN", None)
                 ledger.set_app_status(self.conn, self.app["id"], "validated", form_hash=HASH)
                 ledger.set_status(self.conn, "j1", "filled", internal=True)
+
+    def test_a_hash_the_ledger_did_not_validate_never_reaches_aihawk(self):
+        self.door_marked()
+        for wrong in ("deadbeef00", HASH[:-1] + "0"):
+            runner = FakeRunner(outcome("submitted"))
+            code, receipt = self.live(runner, hash_=wrong)
+            self.assertEqual((code, receipt["status"], len(runner.calls)), (1, "refused", 0), wrong)
+        ledger.record_check(self.conn, "j1", "validator", HASH, "FAIL")   # a FAIL clears the pass: the right hash alone is not enough
+        runner = FakeRunner(outcome("submitted"))
+        self.assertEqual((self.live(runner)[0], len(runner.calls)), (1, 0))
+
+    def test_a_host_outside_the_ats_allowlist_never_reaches_aihawk_even_for_a_dry_run(self):
+        self.conn.execute("UPDATE jobs SET url='https://careers.example.org/jobs/1' WHERE id='j1'")
+        self.door_marked()
+        for dry in (False, True):
+            runner = FakeRunner(outcome("blocked", "dry_run"))
+            code, receipt = ah.attempt(self.home, "j1", HASH, dry_run=dry, runner=runner, conn=self.conn)
+            self.assertEqual((code, receipt["status"], len(runner.calls)), (1, "refused", 0), dry)
 
     def test_a_job_that_is_not_in_the_ledger_or_has_no_ledger_is_refused(self):
         runner = FakeRunner(outcome("submitted"))

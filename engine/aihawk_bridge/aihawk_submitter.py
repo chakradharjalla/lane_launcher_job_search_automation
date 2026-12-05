@@ -12,7 +12,8 @@ The command must run where `aihawk` can be imported: the python of the pinned en
 submitter.txt: the door gives a submitter one attempt, and uv sometimes failed to start on Windows before this file ran.
 
 Checks before AIHawk is called (any one refuses, nothing is sent): the apply kill switches, AIHAWK_DRY_RUN not set for a live call, the
-job is in the ledger, and (live) the ledger says the door started this submit (greenhouse_submitter.ready_for_the_click). One call to
+job is in the ledger, its URL is an allowed ATS https page (greenhouse_submitter.allowed_url), and (live) the ledger says the door started
+this submit (greenhouse_submitter.ready_for_the_click) and the hash passed in is the one the ledger validated for this job. One call to
 AIHawk per attempt, never retried; a receipt is written every time the ids are usable. Exceptions are recorded by type only: their text
 can carry page or form content.
 
@@ -24,7 +25,6 @@ import contextlib
 import os
 import sys
 from pathlib import Path
-from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "tools"))
@@ -41,13 +41,8 @@ Refused = gh.Refused
 def aihawk_job(row):
     """The ledger row as the fields of AIHawk's Job. Its id is its address, as AIHawk's own store keys jobs. The ledger holds no posting text."""
     url = row["url"] or ""
-    try:
-        u = urlsplit(url)
-        port = u.port
-    except ValueError:
-        raise Refused("the job's URL is not a plain https address")
-    if u.scheme != "https" or not u.hostname or "@" in url or port not in (None, 443):
-        raise Refused("the job's URL is not a plain https address")
+    if not gh.allowed_url(url):   # the same ATS hosts as the shipped submitter; the door's gates.json narrows further, never widens
+        raise Refused("the job's URL is not an allowed ATS https page")
     return {"id": url, "company": row["company"] or "", "title": row["title"] or "", "location": row["location"] or "",
             "url": url, "apply_url": url, "description": ""}
 
@@ -129,6 +124,10 @@ def attempt(home, job_id, form_hash, dry_run=False, runner=None, conn=None):
                 raise Refused(f"the job is {row['status']}")
         elif not gh.ready_for_the_click(conn, row):
             raise Refused(f"the job is {row['status']}, not ready to submit")
+        else:   # the caller is trusted to be the door, not to be right: the hash must be the one the ledger validated for this job
+            app = ledger.current_application(conn, job_id)
+            if (row["form_hash"] or "") != form_hash or not app or (app["validator_hash"] or "") != form_hash:
+                raise Refused("the form hash is not the one the ledger validated for this job")
         job = aihawk_job(row)
         with _dry_run_env(dry_run):
             out = (runner or run_aihawk)(job, dry_run)
