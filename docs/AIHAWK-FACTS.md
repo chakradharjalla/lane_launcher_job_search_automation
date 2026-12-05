@@ -119,7 +119,9 @@ Answer: very active, one maintainer team, no versioned software releases.
 
 ## 7. What this means for the engine
 
-**Recommendation: skip AIHawk as an engine component. Do not integrate it and do not wrap it.**
+**SUPERSEDED on 2026-12-05 by the owner's decision that AIHawk is the required apply engine; see section 8.** The recommendation below is kept as the dated record of 2026-12-04.
+
+**Recommendation (2026-12-04): skip AIHawk as an engine component. Do not integrate it and do not wrap it.**
 
 Reasoning, in order of weight:
 
@@ -135,3 +137,20 @@ What to take instead (all optional, all read-only):
 - If someone still wants to run it, run it by hand, outside the engine and outside any lane, with `AIHAWK_DRY_RUN` set, and accept the telemetry and gateway terms personally. Never from the scheduler.
 
 Not settled here: the gateway's terms (4.7), whether the TUI can be driven by Textual's test pilot (1.9), and the licence of each job-data source (3.3).
+
+## 8. Update 2026-12-05: owner decision and the screenless core
+
+The owner decided on 2026-12-05 that AIHawk is the required, primary apply engine. Facts read for that decision (`R=feder-cr/Jobs_Applier_AI_Agent`, branch `main`, head `2e7599c35bde81936ceb70ee4c2a1a18675d2006`, read in a local clone; nothing sent anywhere):
+
+| # | Claim | Command or file | Date | Result excerpt | Verdict |
+|---|---|---|---|---|---|
+| 8.1 | AIHawk's core has no screen in it | `src/aihawk/session.py` module docstring | 2026-12-05 | "One person's search, with no screen in it: find, rank, apply. The terminal interface drives this; tests drive it too." | VERIFIED |
+| 8.2 | One call fills and sends one stored job | `Session.apply(item, log)` in `session.py` | 2026-12-05 | raises `ConfigError` if the job is already sent; checks the posting is open; calls `apply_to_job`; records the outcome | VERIFIED |
+| 8.3 | `Session(workspace)` builds its own config, plugins, store and telemetry from a folder | `Session.__init__` in `session.py` | 2026-12-05 | `load_config`, `load_plugins`, `Store(config.store_file)`, `Telemetry(data_dir)` | VERIFIED |
+| 8.4 | A job goes in with `Store.add(Job)` and comes out with `Store.get(id)`; `Job` has `id, company, title, location, url, apply_url, description, lexical` | `store.py`, `database.py` | 2026-12-05 | `add(self, job: Job) -> bool`; `get(self, job_id) -> Stored` | VERIFIED |
+| 8.5 | The model client is an argument of `apply_to_job` | `apply.py` | 2026-12-05 | `client: AsyncOpenAI`; whether a non-OrcaRouter client works end to end was not tried | PARTIAL |
+| 8.6 | The pinned install works | `uvx --python 3.14 --from "aihawk @ <tarball of the commit>" aihawk --version` | 2026-12-05 | `aihawk, version 1.0.0`, 61 packages, exit 0 | VERIFIED |
+| 8.7 | No gateway key on this machine | environment and user-scope presence check, value never printed | 2026-12-05 | absent | VERIFIED |
+| 8.8 | Whether a dry run needs the key | not read: `apply.py` sets `trial = dry_run()` | 2026-12-05 | | NOT FOUND |
+
+This settles the open question in 1.9 in a different way: a driver does not need Textual's test pilot, because `Session` can be called directly. Still not settled: the gateway's terms (4.7), the licence of each job-data source (3.3), a live run, and what it costs per application. Tracking: issue #22.

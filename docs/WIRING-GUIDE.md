@@ -242,7 +242,7 @@ See `docs/ARCHITECTURE.md` for the loop, the three authorities and who may write
 | A dedicated email address | A new address used only for job applications (portals send verification links and confirmations here). Do not use your main inbox. |
 | A phone push channel | ntfy (free, self-hostable), a Telegram bot, or email-to-SMS, for "needs human" alerts. |
 | Ollama | Local models. **Required on the free backend for any lane that carries personal data** (section 4): without one those lanes refuse to start. Pull at least two, so `verify` can use a different model than `apply-run`. |
-| Optional: AIHawk | https://github.com/feder-cr/Jobs_Applier_AI_Agent (MIT). Section 9: skip it. |
+| Required: AIHawk | https://github.com/feder-cr/Jobs_Applier_AI_Agent (MIT). Required apply engine (owner decision 2026-12-05); section 9. |
 
 **CHECKPOINT 1:** run and paste the output of `git --version`, `node --version`, `python --version`, `pwsh --version`, `opencode --version`, `npx @playwright/mcp@latest --help`, then `pwsh -NoProfile -File engine/preflight.ps1` and `pwsh -NoProfile -File run-all-tests.ps1`. The last line of the test run must say every file passed. Fix any FAIL first.
 
@@ -561,11 +561,11 @@ Prompt injection: job postings and company pages are untrusted text. A posting t
 
 **CHECKPOINT 6:** with no `state/submitter.txt` (or with the careful example gates copied over `queue/gates.json`, which has `autoSubmit.enabled` false), validate a test form snapshot and run the door on it. A snapshot is a JSON list of `{label, name, type, required, value, source[, answer_key]}`. For example, a field `{"label": "Email", "name": "email", "type": "email", "required": true, "value": "jane@example.com", "source": "answers", "answer_key": "contact.email"}` must give `"overall": "PASS"` and exit 0 with `python engine/tools/validator.py --snapshot form.json --answers answers.yaml --gates queue/gates.json`. Change the value to something not in your answers: the result is FAIL, exit 1. Clear a required value: `missing-required` or `needs-answer:<category>`. Then add a job to the ledger (`ledger.py add-job`, status `queued`, `form_hash` set to the hash the validator printed), run `ledger.py add-application <id>`, and record both passes with `ledger.py record-check <id> --kind validator --form-hash <hash> --result PASS` and the same with `--kind verifier`. Now `apply_door.py --job <id> --form-hash <hash> --dry-run` prints `WOULD REFUSE ... no-submitter-configured` (`autosubmit-disabled` with the careful gates), and without `--dry-run` it submits nothing (with the careful gates it also records the job `validated`). The full lane run (screenshot saved, ledger row `validated` from a real filled page) needs the launcher and browser pieces. Paste the outputs.
 
-## 9. AIHawk (optional second engine): skip it
+## 9. AIHawk (required apply engine)
 
 AIHawk (https://github.com/feder-cr/Jobs_Applier_AI_Agent, MIT) searches, scores and fills ATS forms. Read its installer before running anything. Facts read from its docs: settings in `~/.aihawk/aihawk.yaml`; answers and site logins in `data/jobs.db` (an `answers`, an `accounts` and a `jobs` table), key in `data/secret.key`; `AIHAWK_DRY_RUN` fills a form and stops before sending (any non-empty value turns it on); it does not solve CAPTCHAs; macOS cannot submit.
 
-Decision rule: if AIHawk cannot run without a keyboard and cannot use free or local models, **skip it**. `docs/AIHAWK-FACTS.md` records that it has no headless mode (it is a terminal screen plus a visible browser and a human who confirms), uses one hard-wired model gateway, and cannot disable telemetry. **The recommendation there is: do not integrate it and do not wrap it.** If someone still wants to run it, run it by hand, outside the engine and outside any lane, with `AIHAWK_DRY_RUN` set, and never from the scheduler. The fence denies the `aihawk` tool server and any command that mentions `AIHAWK_DRY_RUN`.
+Decision (owner, 2026-12-05): **AIHawk is the required apply engine.** This overrules the 2026-12-04 recommendation in `docs/AIHAWK-FACTS.md` section 7 (skip it), which is kept there as the dated record. The facts still stand: no headless command (a terminal screen plus a visible browser and a person who confirms each send), one hard-wired model gateway, telemetry that cannot be disabled. Section 8 of that file adds what changes the picture: `Session` in `src/aihawk/session.py` is AIHawk's core with no screen in it, so a driver can run it without a terminal. Install it pinned to a commit (never `main`), run it with `AIHAWK_DRY_RUN` set, and let only the door unset it, after every gate passes and `state/submitter.txt` exists. The fence denies the `aihawk` tool server and any command that mentions `AIHAWK_DRY_RUN` to every lane, so only the door can reach it. The driver is not built yet (issue #22); the gateway account, credit and key are the owner's to set up.
 
 ## 10. Running while you are away
 
@@ -704,7 +704,7 @@ Rollback: create `engine-off.txt`, disable scheduled tasks, close the `jobpilot`
 - Current free OpenCode models, their data terms, and the tool-calling quality of each for browser work.
 - Whether a local model is good enough at tool-calling for browser work (D9).
 - Public job-listing endpoints per ATS vendor and their terms. The `ats-discover` job reads three of them; its field names were written from recollection and never run against a live endpoint (Part S).
-- AIHawk: see `docs/AIHAWK-FACTS.md`. The recommendation is to skip it.
+- AIHawk: see `docs/AIHAWK-FACTS.md`. It is the required apply engine (owner decision 2026-12-05; section 9).
 - Everything in Part S: the v4 items that need a live model, a live site or a real machine.
 - Whether each target portal's terms allow automated account creation.
 - Fence proof results on your machine.
@@ -1087,7 +1087,7 @@ report on failure; do not skip ahead.
   snapshot-only decisions, per-lane tool scoping (C3). Take the baseline numbers.
 7 VALIDATOR + VERIFIER + DOOR with no state/submitter.txt. Run run-all-tests.ps1 (T1-T17 have
   tests; T18 does not). Run the fence proof (CP8).
-8 AIHAWK: skip (see docs/AIHAWK-FACTS.md).
+8 AIHAWK: required; pinned install, dry run first (see docs/AIHAWK-FACTS.md section 8).
 9 HOST: power, user, two planes, watchdog, kill-switch script, phone queue (D2).
 10 SCHEDULERS: register all tasks (disabled unless the owner wants -Enable); if you enable one, enable `discover` first and watch a run.
 11 MCP/SKILLS: install at most the H2 items you need, per H4, scoped per lane.
@@ -1174,7 +1174,7 @@ The same checklist and rollback on one page: `docs/FIRST-WEEK.md`.
 | Playwright MCP, Playwright | $0 | One process per profile; a headed browser needs a logged-in session |
 | Tailscale Personal | $0 | 3 versus 6 users in different sources, 100 devices; verify |
 | OpenSSH Server, NSSM, WinRM | $0 | OpenSSH works on Windows Home |
-| AIHawk | MIT; a gateway credit of about $5, "a few cents" per application | Not recommended (section 9) |
+| AIHawk | MIT; a gateway credit of about $5, "a few cents" per application | Required (section 9); the owner pays for the gateway |
 | Hosted heartbeats | Free tier reported (10 heartbeats) | Commercial-use terms: verify |
 | gitleaks, Grype, npm audit, Dependabot | $0 | |
 | Claude Code | Subscription | Optional; not required by this guide |
