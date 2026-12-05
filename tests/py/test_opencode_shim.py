@@ -1,0 +1,152 @@
+"""The OpenCode shim: a loopback OpenAI-style endpoint whose answers come from free OpenCode models run in the terminal, rotated on failure.
+
+No model is called here: a fake `run` stands in for `opencode run`, so this proves the rotation, the free-only guard, the prompt and reply
+translation and the HTTP shape, not the quality of any model. Run:
+  python -I -m unittest discover -s tests/py -p "test_opencode_shim.py"
+"""
+import json
+import sys
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "engine" / "aihawk_bridge"))
+import opencode_shim as sh  # noqa: E402
+
+TOOLS = [{"type": "function", "function": {"name": "browser_click", "description": "click", "parameters": {"type": "object", "properties": {"ref": {"type": "string"}}}}},
+         {"type": "function", "function": {"name": "finish_form", "description": "done", "parameters": {"type": "object", "properties": {}}}}]
+MESSAGES = [{"role": "system", "content": "You fill forms."}, {"role": "user", "content": "Fill it in."},
+            {"role": "assistant", "content": None, "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "browser_click", "arguments": "{\"ref\": \"e3\"}"}}]},
+            {"role": "tool", "tool_call_id": "c1", "content": "clicked"},
+            {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}]}]
+
+
+class Clock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+class FakeRun:
+    """Answers per model from a script: a string is a reply, a tuple (None, error type) is a failure."""
+    def __init__(self, script):
+        self.script, self.calls = script, []
+
+    def __call__(self, model, prompt):
+        self.calls.append(model)
+        r = self.script[model].pop(0) if isinstance(self.script[model], list) else self.script[model]
+        return r if isinstance(r, tuple) else (r, "")
+
+
+class FreeOnlyTest(unittest.TestCase):
+    def test_only_free_names_with_a_zero_price_are_kept(self):
+        catalog = {"opencode": {"models": {"big-pickle": {"cost": {"input": 0, "output": 0}}, "x-free": {"cost": {"input": 0, "output": 0}}, "paid-free": {"cost": {"input": 1, "output": 2}}}}}
+        ids = ["opencode/big-pickle", "opencode/x-free", "opencode/paid-free", "opencode/not-in-catalog-free", "opencode/claude-sonnet", "anthropic/x-free", "opencode-go/m-contributor", "opencode/big-pickle"]
+        kept, rejected = sh.free_pool(ids, catalog)
+        self.assertEqual(kept, ["opencode/big-pickle", "opencode/x-free", "opencode/not-in-catalog-free"])   # a free name the catalog does not know is the owner's word
+        self.assertEqual({i for i, _ in rejected}, {"opencode/paid-free", "opencode/claude-sonnet", "anthropic/x-free", "opencode-go/m-contributor"})
+
+    def test_an_unreadable_catalog_keeps_nothing(self):
+        self.assertEqual(sh.free_pool(["opencode/big-pickle"], None)[0], [])
+
+
+class TranslateTest(unittest.TestCase):
+    def test_the_prompt_carries_history_tools_and_no_picture_bytes(self):
+        p = sh.render_prompt(MESSAGES, TOOLS, None)
+        for want in ("You fill forms.", "Fill it in.", "browser_click", "finish_form", "clicked", '{"ref": "e3"}'):
+            self.assertIn(want, p)
+        self.assertNotIn("AAAA", p)
+        self.assertIn("picture", p.lower())
+
+    def test_a_json_tool_call_in_the_reply_becomes_a_tool_call(self):
+        for reply in ('{"tool": "browser_click", "arguments": {"ref": "e9"}}', 'Sure.\n```json\n{"tool": "browser_click", "arguments": {"ref": "e9"}}\n```'):
+            content, calls = sh.parse_reply(reply, TOOLS)
+            self.assertEqual((content, [(c["function"]["name"], json.loads(c["function"]["arguments"])) for c in calls]), (None, [("browser_click", {"ref": "e9"})]), reply)
+        self.assertTrue(calls[0]["id"].startswith("call_"))
+
+    def test_text_and_unknown_tools_stay_text(self):
+        for reply in ("I am done.", '{"tool": "rm_rf", "arguments": {}}', '{"tool": "browser_click", "arguments": "not an object"}', ""):
+            content, calls = sh.parse_reply(reply, TOOLS)
+            self.assertEqual((content, calls), (reply, []), reply)
+
+
+class RotationTest(unittest.TestCase):
+    def setUp(self):
+        self.clock = Clock()
+
+    def rot(self, script, pool=("a", "b", "c")):
+        run = FakeRun(script)
+        return sh.Rotation(list(pool), run, now=self.clock), run
+
+    def test_a_free_limit_moves_to_the_next_model_and_cools_the_first(self):
+        rot, run = self.rot({"a": (None, "provider.free-limit"), "b": "ok", "c": "unused"})
+        self.assertEqual(rot.answer("p"), ("ok", "b"))
+        self.assertEqual(run.calls, ["a", "b"])
+        run.calls.clear()
+        self.assertEqual(rot.answer("p"), ("ok", "b"))   # stays on the model that works, and a is cooling
+        self.assertEqual(run.calls, ["b"])
+
+    def test_a_cooled_model_is_tried_again_after_its_cooldown(self):
+        rot, run = self.rot({"a": [(None, "provider.free-limit"), "back"], "b": "ok"}, pool=("a", "b"))
+        rot.answer("p")
+        self.clock.t += sh.COOLDOWN["limit"] + 1
+        self.assertEqual(rot.answer("p")[1], "b")   # sticky on b: a is only tried when b fails
+        run.script["b"] = (None, "provider.free-limit")
+        self.assertEqual(rot.answer("p"), ("back", "a"))
+
+    def test_auth_and_unknown_model_cool_longer_than_a_limit(self):
+        self.assertGreater(sh.COOLDOWN["auth"], sh.COOLDOWN["limit"])
+        self.assertEqual(sh.cooldown_kind("ProviderAuthError"), "auth")
+        self.assertEqual(sh.cooldown_kind("provider.free-limit"), "limit")
+        self.assertEqual(sh.cooldown_kind("timeout"), "other")
+
+    def test_an_empty_reply_counts_as_a_failure(self):
+        rot, run = self.rot({"a": "   ", "b": "ok"}, pool=("a", "b"))
+        self.assertEqual(rot.answer("p"), ("ok", "b"))
+
+    def test_every_model_failing_raises_with_each_reason(self):
+        rot, run = self.rot({"a": (None, "provider.free-limit"), "b": (None, "timeout")}, pool=("a", "b"))
+        with self.assertRaises(sh.NoModel) as cm:
+            rot.answer("p")
+        self.assertIn("a: provider.free-limit", str(cm.exception))
+        self.assertIn("b: timeout", str(cm.exception))
+        with self.assertRaises(sh.NoModel):   # all are cooling now: nothing is called
+            rot.answer("p")
+        self.assertEqual(run.calls, ["a", "b"])
+
+
+class HttpTest(unittest.TestCase):
+    def test_a_chat_completion_comes_back_in_the_openai_shape(self):
+        run = FakeRun({"a": '{"tool": "finish_form", "arguments": {}}'})
+        server = sh.make_server(sh.Rotation(["a"], run), port=0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{server.server_address[1]}/v1"
+        try:
+            req = urllib.request.Request(base + "/chat/completions", data=json.dumps({"model": "ignored", "messages": MESSAGES, "tools": TOOLS}).encode(), headers={"Content-Type": "application/json"})
+            got = json.load(urllib.request.urlopen(req, timeout=10))
+            msg = got["choices"][0]["message"]
+            self.assertEqual((got["object"], got["choices"][0]["finish_reason"], msg["role"], msg["content"], msg["tool_calls"][0]["function"]["name"]), ("chat.completion", "tool_calls", "assistant", None, "finish_form"))
+            self.assertEqual(json.load(urllib.request.urlopen(base + "/models", timeout=10)), {"object": "list", "data": []})
+            run.script["a"] = (None, "timeout")
+            with self.assertRaises(urllib.error.HTTPError) as cm:
+                urllib.request.urlopen(req, timeout=10)
+            self.assertEqual(cm.exception.code, 503)
+            cm.exception.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_it_binds_to_loopback_only(self):
+        server = sh.make_server(sh.Rotation(["a"], FakeRun({"a": "x"})), port=0)
+        try:
+            self.assertEqual(server.server_address[0], "127.0.0.1")
+        finally:
+            server.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main()
