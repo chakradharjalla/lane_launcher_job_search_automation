@@ -4,6 +4,7 @@
   "lever_eu": [],
   "include_keywords": ["engineer", "developer"],
   "exclude_keywords": ["intern", "principal", "security clearance"],
+  "location_filter": "preferences",
   "max_new_per_run": 50,
   "queue_freeze_at": 200,
   "pause_seconds": 1.5,
