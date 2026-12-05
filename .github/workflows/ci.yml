@@ -19,10 +19,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v6 # pin before use; v6.0.3 or later is needed, this repo uses SHA-256 object ids
+      - uses: actions/checkout@v7 # pin before use; v6.0.3 or later is needed, this repo uses SHA-256 object ids
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5 # pin before use
+      - uses: actions/setup-python@v7 # pin before use
         with:
           python-version: '3.12'
       - run: python -m pip install pyyaml # the asset tests parse YAML
@@ -33,10 +33,10 @@ jobs:
   python-tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6 # pin before use; v6.0.3 or later is needed, this repo uses SHA-256 object ids
+      - uses: actions/checkout@v7 # pin before use; v6.0.3 or later is needed, this repo uses SHA-256 object ids
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5 # pin before use
+      - uses: actions/setup-python@v7 # pin before use
         with:
           python-version: '3.12'
       - run: python -I -m unittest discover -s tests/py -t tests/py -p "test_*.py"
@@ -45,11 +45,11 @@ jobs:
     name: gitleaks (full history)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6 # pin before use; v6.0.3 or later is needed, this repo uses SHA-256 object ids
+      - uses: actions/checkout@v7 # pin before use; v6.0.3 or later is needed, this repo uses SHA-256 object ids
         with:
           fetch-depth: 0 # the whole history, not just the tip
           persist-credentials: false
-      - uses: gitleaks/gitleaks-action@v2 # pin before use
+      - uses: gitleaks/gitleaks-action@v3 # pin before use
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -57,7 +57,7 @@ jobs:
     name: identifier scan
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6 # pin before use; v6.0.3 or later is needed, this repo uses SHA-256 object ids
+      - uses: actions/checkout@v7 # pin before use; v6.0.3 or later is needed, this repo uses SHA-256 object ids
         with:
           persist-credentials: false
       - name: fail on personal paths, key headers, tokens and non-example.com addresses
