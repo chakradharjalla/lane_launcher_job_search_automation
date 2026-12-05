@@ -6,7 +6,7 @@ $reg = Join-Path $PSScriptRoot '../engine/register'
 $ps = Join-Path $reg 'register-task.ps1'
 $sh = @('register-launchd.sh', 'register-systemd.sh')
 $lanes = 'discover', 'score', 'tailor', 'apply-run', 'verify', 'followup', 'interview-prep'
-$jobs = 'blockers', 'gates-check', 'standing-loops', 'disk-sentinel', 'submit-ready', 'ats-discover', 'weekly-analytics', 'ghost-sweep'
+$jobs = 'blockers', 'gates-check', 'standing-loops', 'disk-sentinel', 'submit-ready', 'ats-discover', 'weekly-analytics', 'ghost-sweep', 'mail-scan', 'browser-up', 'watchdog'
 
 function Get-Plan([string]$Kind, [string]$Name, [switch]$Enable) { $a = @{ $Kind = $Name }; (& $ps @a -PlanOnly -Enable:$Enable | Out-String) }
 function Get-Times([string]$Plan) { if ($Plan -match '(?m)^\s*times:\s*(\S+)') { $Matches[1] -split ',' } else { @() } }
@@ -50,6 +50,13 @@ Check 'weekly-analytics runs daily at 06:43 with -OnlyOn Monday (the script skip
   $p = Get-Plan Job 'weekly-analytics'; "$((Get-Times $p) -join ',')/$($p -match 'limit: 15m')/$($p -match '(?m)-File "[^"]*weekly-analytics\.ps1" -OnlyOn Monday\s*$')/$($p -match 'state=DISABLED')" } '06:43/True/True/True'
 Check 'ghost-sweep runs daily at 07:21 with a 15 minute limit, script ghost-sweep.ps1 and no arguments, registered DISABLED' {
   $p = Get-Plan Job 'ghost-sweep'; "$((Get-Times $p) -join ',')/$($p -match 'limit: 15m')/$($p -match '(?m)-File "[^"]*ghost-sweep\.ps1"\s*$')/$($p -match 'state=DISABLED')" } '07:21/True/True/True'
+Check 'mail-scan runs daily at 07:07 (14 minutes before ghost-sweep) with a 15 minute limit, script mail-scan.ps1 and no arguments, registered DISABLED' {
+  $p = Get-Plan Job 'mail-scan'; "$((Get-Times $p) -join ',')/$($p -match 'limit: 15m')/$($p -match '(?m)-File "[^"]*mail-scan\.ps1"\s*$')/$($p -match 'state=DISABLED')" } '07:07/True/True/True'
+Check 'mail-scan starts before ghost-sweep so the sweep reads a fresh reply index' { $m = @(Get-Times (Get-Plan Job 'mail-scan')); $g = @(Get-Times (Get-Plan Job 'ghost-sweep')); "$($m.Count)/$($g.Count)/$($m[0] -lt $g[0])" } '1/1/True'
+Check 'browser-up runs daily at 07:02 (before the first lane at 07:12) with a 15 minute limit, script start-browser.ps1 and no arguments, registered DISABLED' {
+  $p = Get-Plan Job 'browser-up'; "$((Get-Times $p) -join ',')/$($p -match 'limit: 15m')/$($p -match '(?m)-File "[^"]*start-browser\.ps1"\s*$')/$($p -match 'state=DISABLED')/$($p -match '07:02' -and ((Get-Times (Get-Plan Lane 'discover'))[0] -gt '07:02'))" } '07:02/True/True/True/True'
+Check 'watchdog runs hourly at minute 03 with a 15 minute limit, script watchdog.ps1 and no arguments, registered DISABLED' {
+  $p = Get-Plan Job 'watchdog'; "$((Get-Times $p).Count)/$(@((Get-Times $p) | Where-Object { $_ -notmatch ':03$' }).Count)/$($p -match 'limit: 15m')/$($p -match '(?m)-File "[^"]*watchdog\.ps1"\s*$')/$($p -match 'state=DISABLED')" } '24/0/True/True/True'
 Check 'the 8 hour limit is stated for lanes' { (Get-Plan Lane tailor) -match 'limit: 8h' } True
 
 # -Enable: the default still registers DISABLED; -Enable adds one explicit step, and a plan only says it would

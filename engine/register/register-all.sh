@@ -8,7 +8,7 @@
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LANES="discover score tailor apply-run verify followup interview-prep"
-JOBS="blockers gates-check standing-loops disk-sentinel submit-ready ats-discover weekly-analytics ghost-sweep"   # keep in step with register-task.ps1 (a test compares)
+JOBS="blockers gates-check standing-loops disk-sentinel submit-ready ats-discover weekly-analytics ghost-sweep mail-scan browser-up watchdog"   # keep in step with register-task.ps1 (a test compares)
 
 FLAGS=()
 for a in "$@"; do

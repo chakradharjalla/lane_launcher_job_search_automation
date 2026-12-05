@@ -5,12 +5,14 @@
 
 .DESCRIPTION
   One script for every scheduled task (lanes: discover score tailor apply-run verify followup interview-prep; jobs: blockers gates-check
-  standing-loops disk-sentinel submit-ready ats-discover weekly-analytics ghost-sweep). Start times are staggered and never on a round time, so lanes do not start together:
+  standing-loops disk-sentinel submit-ready ats-discover weekly-analytics ghost-sweep mail-scan browser-up watchdog). Start times are staggered and never on a round time, so lanes do not start together:
   discover and score 2x daily (score after discover), tailor and apply-run hourly in business hours (09 to 16: 8 slots, the day cap
-  LaneMaxRunsPerDay in lib/lock.lib.ps1; a ninth would only log skipped-daycap), verify right after apply-run, submit-ready (the autopilot runner that asks the door to submit what is ready) at minute 55 of each
+  LaneMaxRunsPerDay in lib/lock.lib.ps1; a ninth would only log skipped-daycap), verify right after apply-run, submit-ready (the submit runner that asks the door to submit what is ready) at minute 55 of each
   business hour, followup 3x daily, interview-prep 3x daily (prep.md for jobs at stage interview, debrief filing, offer briefs),
   ats-discover (the public ATS board reader, no model) five times a day, weekly-analytics (the Monday report, no model; the entry is daily and the script
-  skips every other day) and ghost-sweep (closes jobs with no reply for 21 days, no model) once a day. The door's caps, not the cadence, are the real limiter.
+  skips every other day), mail-scan (the read-only job mailbox, no model, no send), browser-up (starts the dedicated
+  browser window before the lanes, no model) and ghost-sweep (closes jobs with no reply for 21 days, no model) once a day, and the watchdog (alerts on any lane or job that stopped writing to run.log, no model) hourly.
+  mail-scan runs 14 minutes before ghost-sweep so the sweep reads a fresh reply index. The door's caps, not the cadence, are the real limiter.
 
   Runs as the current user, interactive logon only (no stored password; a headed browser needs the user session),
   limited run level, IgnoreNew on overlap, 8 hour task limit for a lane (30 minutes for a job: a hung hourly job must
@@ -31,7 +33,7 @@
 [CmdletBinding()]
 param(
   [Parameter(Mandatory, ParameterSetName = 'Lane')][ValidateSet('discover', 'score', 'tailor', 'apply-run', 'verify', 'followup', 'interview-prep')][string]$Lane,
-  [Parameter(Mandatory, ParameterSetName = 'Job')][ValidateSet('blockers', 'gates-check', 'standing-loops', 'disk-sentinel', 'submit-ready', 'ats-discover', 'weekly-analytics', 'ghost-sweep')][string]$Job,
+  [Parameter(Mandatory, ParameterSetName = 'Job')][ValidateSet('blockers', 'gates-check', 'standing-loops', 'disk-sentinel', 'submit-ready', 'ats-discover', 'weekly-analytics', 'ghost-sweep', 'mail-scan', 'browser-up', 'watchdog')][string]$Job,
   [switch]$PlanOnly,
   [switch]$Enable
 )
@@ -57,6 +59,9 @@ $table = @{
   'ats-discover'   = @{ Spec = 'at:06:07,10:07,14:07,18:07,22:07'; Script = 'ats-discover.ps1'; Args = '';       Limit = 15 }
   'weekly-analytics' = @{ Spec = 'at:06:43'; Script = 'weekly-analytics.ps1'; Args = '-OnlyOn Monday'; Limit = 15 }
   'ghost-sweep'    = @{ Spec = 'at:07:21'; Script = 'ghost-sweep.ps1'; Args = '';       Limit = 15 }
+  'mail-scan'      = @{ Spec = 'at:07:07'; Script = 'mail-scan.ps1';   Args = '';       Limit = 15 }
+  'browser-up'     = @{ Spec = 'at:07:02'; Script = 'start-browser.ps1'; Args = '';     Limit = 15 }
+  'watchdog'       = @{ Spec = 'hourly:03:0-23'; Script = 'watchdog.ps1'; Args = '';    Limit = 15 }
 }
 function Expand-Spec([string]$Spec) {
   if ($Spec -like 'at:*') { return @($Spec.Substring(3) -split ',') }
