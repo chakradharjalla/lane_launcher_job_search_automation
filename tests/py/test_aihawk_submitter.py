@@ -94,6 +94,29 @@ class AihawkSubmitterTest(unittest.TestCase):
         self.assertEqual(ah.result_of(outcome("submitted"), dry_run=True)[:2], (1, "ambiguous"))   # a dry run must never send: say so loudly
         self.assertEqual(ah.result_of(outcome("blocked", "dry_run"), dry_run=False)[:2], (1, "refused"))   # the door path must never dry-run silently
 
+    def test_a_model_override_must_be_a_local_http_address(self):
+        ok = ("http://127.0.0.1:11434/v1", "http://localhost:11434/v1")
+        for base in ok:
+            self.assertEqual(ah.local_model_base({"AIHAWK_MODEL_BASE_URL": base}), base)
+        self.assertIsNone(ah.local_model_base({}))
+        self.assertIsNone(ah.local_model_base({"AIHAWK_MODEL_BASE_URL": "  "}))
+        for bad in ("https://api.orcarouter.ai/v1", "http://192.168.1.5:11434/v1", "http://localhost.evil.example/v1",
+                    "http://x" + chr(64) + "127.0.0.1/v1", "https://127.0.0.1/v1", "file:///x", "127.0.0.1:11434"):
+            with self.assertRaises(ah.Refused, msg=bad):
+                ah.local_model_base({"AIHAWK_MODEL_BASE_URL": bad})
+
+    def test_aihawk_prerequisites_are_named_before_a_browser_is_opened(self):
+        w = self.home / "aihawk-home"
+        self.assertEqual(ah.missing_for_aihawk(w)[0], "no-resume")
+        w.mkdir()
+        (w / "cv.md").write_text("cv", encoding="utf-8")
+        self.assertEqual(ah.missing_for_aihawk(w)[0], "no-cv-file")   # #24: the upload file AIHawk keeps beside its data
+        (w / "data" / "cvs").mkdir(parents=True)
+        (w / "data" / "cvs" / "cv-name.txt").write_text("x", encoding="utf-8")   # only the original-cv.* file counts
+        self.assertEqual(ah.missing_for_aihawk(w)[0], "no-cv-file")
+        (w / "data" / "cvs" / "original-cv.pdf").write_bytes(b"%PDF")
+        self.assertIsNone(ah.missing_for_aihawk(w))
+
     # ---- the live path (what the door calls)
     def test_a_door_started_job_is_sent_once_and_the_receipt_says_so(self):
         self.door_marked()

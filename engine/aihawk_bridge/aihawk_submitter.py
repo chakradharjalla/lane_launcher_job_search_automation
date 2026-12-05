@@ -18,6 +18,9 @@ AIHawk per attempt, never retried; a receipt is written every time the ids are u
 can carry page or form content.
 
 Env: JOBPILOT_HOME (default ~/.jobpilot), AIHAWK_HOME (default ~/.aihawk, where AIHawk keeps its settings, CV, answers and browser profile).
+Optional: AIHAWK_MODEL_BASE_URL, an http loopback address of an OpenAI-compatible server (for example Ollama, http://127.0.0.1:11434/v1). AIHawk
+then talks to that server instead of its paid gateway, and needs no key; set `model:` in AIHAWK_HOME/aihawk.yaml to a model that server has.
+Anything not on this machine is refused: the CV and answers go to the model. Unproven: how well a local model drives a form.
 Not proven: any live send. What the model puts in the form is AIHawk's own work, not the form the validator checked (see issue #22).
 """
 import argparse
@@ -25,6 +28,7 @@ import contextlib
 import os
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "tools"))
@@ -33,6 +37,8 @@ import ledger  # noqa: E402
 import greenhouse_submitter as gh  # noqa: E402
 
 SUBMITTER_NAME = "aihawk/1.0"
+MODEL_URL_ENV = "AIHAWK_MODEL_BASE_URL"
+LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 DRY_RUN_ENV = "AIHAWK_DRY_RUN"
 MAX_SUMMARY = 2000
 Refused = gh.Refused
@@ -45,6 +51,31 @@ def aihawk_job(row):
         raise Refused("the job's URL is not an allowed ATS https page")
     return {"id": url, "company": row["company"] or "", "title": row["title"] or "", "location": row["location"] or "",
             "url": url, "apply_url": url, "description": ""}
+
+
+def local_model_base(env=None):
+    """The validated AIHAWK_MODEL_BASE_URL, or None when unset. http on a loopback host only, no userinfo: personal data goes to the model."""
+    base = ((os.environ if env is None else env).get(MODEL_URL_ENV) or "").strip()
+    if not base:
+        return None
+    try:
+        u = urlsplit(base)
+        u.port  # raises ValueError for a bad port
+    except ValueError:
+        raise Refused(f"{MODEL_URL_ENV} is not a valid address")
+    if u.scheme != "http" or (u.hostname or "") not in LOCAL_HOSTS or u.username or u.password:
+        raise Refused(f"{MODEL_URL_ENV} must be an http address on this machine (127.0.0.1 or localhost)")
+    return base
+
+
+def missing_for_aihawk(workspace):
+    """(reason, words) for the first thing AIHawk needs that is not in its home, else None. `aihawk <resume>` run once by hand makes all of it."""
+    w = Path(workspace)
+    if not (w / "cv.md").is_file():
+        return "no-resume", "AIHawk has no CV yet: run `aihawk <resume>` once by hand"
+    if not list((w / "data" / "cvs").glob("original-cv.*")):   # the file it uploads to every form (#24)
+        return "no-cv-file", "AIHawk keeps no CV file to upload (data/cvs/original-cv.*): run `aihawk <resume>` once by hand"
+    return None
 
 
 def result_of(out, dry_run):
@@ -86,16 +117,22 @@ def run_aihawk(job, dry_run):
     from aihawk.database import Job
     from aihawk.session import Session
 
+    from openai import AsyncOpenAI
+
     workspace = Path(os.environ.get("AIHAWK_HOME") or default_home())
+    local = local_model_base()   # raises Refused for anything off this machine, before AIHawk or the CV are touched
     try:
         session = Session(workspace)
     except ConfigError as e:
         return {"status": "refused", "reason": "config", "summary": str(e)[:300]}
     try:
-        if session.needs_key():
+        if local:   # AIHawk builds its client lazily from a constant gateway URL; the pinned version keeps it in _client
+            session._client = AsyncOpenAI(base_url=local, api_key="local", max_retries=1, timeout=600)
+        elif session.needs_key():
             return {"status": "refused", "reason": "no-gateway-key", "summary": "no ORCAROUTER_API_KEY in the environment and no key file"}
-        if not session.config.cv.is_file():
-            return {"status": "refused", "reason": "no-resume", "summary": "AIHawk has no CV yet: run `aihawk <resume>` once by hand"}
+        missing = missing_for_aihawk(workspace)
+        if missing:
+            return {"status": "refused", "reason": missing[0], "summary": missing[1]}
         session.store.add(Job(**job))
         outcome = asyncio.run(session.apply(session.store.get(job["id"]), lambda line: None))
     finally:
