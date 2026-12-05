@@ -302,6 +302,7 @@ def submit_evaluation(conn, ctx, a):
         raise ledger.Refused(f"excluded: {why}; the job is skipped and was not evaluated")
     if rec.get("job_id") != job_id:
         raise ValueError("record.job_id does not match job_id")
+    rec = evaluate.enforce_location(rec, job["location"], evaluate.preferred_locations(ctx.home))   # the model's location_ok can only be lowered
     d = evaluate.decide(rec, max(4.0, gates["autoSubmit"]["minScore"] / 20))   # ValueError names keys, never values
     save = lambda: ledger.save_evaluation(conn, job_id, json.dumps(rec), d["score"], d["reason"])
     _move(conn, job_id, ("discovered",), d["status"], "submit_evaluation works only on a discovered job", f"evaluation: {d['reason']}", save)

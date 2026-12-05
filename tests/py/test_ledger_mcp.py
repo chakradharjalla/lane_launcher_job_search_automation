@@ -305,6 +305,20 @@ class EvaluationTests(Base):
         with self.db() as c:
             return dict(c.execute("SELECT status, score, score_reason, evaluation FROM jobs WHERE id=?", (job_id,)).fetchone())
 
+    def test_a_posting_outside_the_owners_places_cannot_be_scored_apply(self):
+        # #15 gap 2: the model said location_ok=true for a place the owner did not list; the server lowers it, so the job needs a human
+        (self.home / "profile" / "preferences.yaml").write_text("locations:\n  - Springfield, IL\nremote: hybrid_ok\n", encoding="utf-8")
+        for jid, where, want in (("j1", "Remote, Canada; Remote, Poland", ("human-review", "needs-human")),
+                                 ("j2", "Austin; Springfield", ("apply", "scored")),
+                                 ("j3", "", ("apply", "scored"))):          # no location on the row: nothing to compare
+            self.seed(jid)
+            with self.db() as c:
+                c.execute("UPDATE jobs SET location=? WHERE id=?", (where, jid)); c.commit()
+            out = self.ok("score", "submit_evaluation", job_id=jid, record=record(jid))
+            self.assertEqual((out["decision"], out["status"]), want, jid)
+        self.assertIs(json.loads(self.stored("j1")["evaluation"])["dimensions"]["location_ok"], False)   # the stored record says so too
+        self.assertIs(json.loads(self.stored("j2")["evaluation"])["dimensions"]["location_ok"], True)
+
     def test_apply_above_the_floor_becomes_scored_with_a_percent_score(self):
         self.seed("j1")
         out = self.ok("score", "submit_evaluation", job_id="j1", record=record("j1"))
