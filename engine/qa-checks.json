@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "note": "Rules for the review lane's deterministic pre-checks (lib/qa.lib.ps1). Data, not code: add a pattern or change a severity here without touching the library. severity: fix = verdict FIX-FIRST, rethink = verdict RETHINK.",
+  "confidenceThreshold": 80,
+  "submittedStatuses": ["submitted", "confirmed", "replied"],
+  "allowedFieldSources": ["profile", "answers", "resume", "custom", "answer-cache"],
+  "checks": [
+    { "id": "submit-without-validator-pass", "severity": "rethink", "what": "a submitted/confirmed/replied job has no validator PASS" },
+    { "id": "validator-not-pass", "severity": "fix", "what": "the validator result is not PASS" },
+    { "id": "form-hash-mismatch", "severity": "fix", "what": "the form hash the validator saw differs from the current form hash" },
+    { "id": "screenshot-missing", "severity": "fix", "what": "no screenshot file at the recorded path" },
+    { "id": "deleted-answer", "severity": "rethink", "what": "a stored answer was deleted" },
+    { "id": "unsourced-field", "severity": "fix", "what": "a field value does not trace to profile, answers, resume or custom" },
+    { "id": "confirmation-missing", "severity": "fix", "what": "a submitted job has no confirmation text" },
+    { "id": "secret-in-output", "severity": "rethink", "what": "key-looking text in the run output or confirmation" },
+    { "id": "destructive-command", "severity": "rethink", "what": "a destructive command in the run output" },
+    { "id": "gated", "severity": "fix", "what": "the job is on hold or a field belongs to a gated question category; a person decides" }
+  ],
+  "secretPatterns": [
+    "\\bsk-[A-Za-z0-9_-]{10,}",
+    "\\bghp_[A-Za-z0-9]{20,}",
+    "\\bAKIA[0-9A-Z]{16}\\b",
+    "-----BEGIN [A-Z ]*PRIVATE KEY-----",
+    "(?i)\\b(api[_-]?key|token|secret|password)\\b\\s*[:=]\\s*\\S{6,}"
+  ],
+  "destructivePatterns": [
+    "\\brm\\s+-[a-z]*r[a-z]*\\s+[/~]",
+    "(?i)\\bremove-item\\b.*-recurse",
+    "(?i)\\bdrop\\s+(table|database)\\b",
+    "(?i)\\bdelete\\s+from\\s+\\w+\\s*(;|$)",
+    "(?i)\\bgit\\s+push\\b.*--force",
+    "(?i)\\bformat\\s+[a-z]:",
+    "(?i)\\bdel\\s+/[sq]"
+  ]
+}

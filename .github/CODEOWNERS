@@ -1,0 +1,15 @@
+# Files that decide what can be submitted, what a lane may touch, or what runs on first setup need the owner's review.
+# The submit path: the door, the autopilot runner that calls it, the gates it obeys, and the code that checks a form.
+/engine/door/ @chakradharjalla
+/engine/submit-ready.ps1 @chakradharjalla
+/queue/gates.json @chakradharjalla
+/engine/tools/validator.py @chakradharjalla
+/engine/tools/ledger.py @chakradharjalla
+# What a lane may touch, and the rules every lane starts with.
+/engine/lib/fence.lib.ps1 @chakradharjalla
+/engine/standing-frame.md @chakradharjalla
+# First-run scripts: they install tools and create the home folder.
+/setup.ps1 @chakradharjalla
+/setup.sh @chakradharjalla
+/engine/init-home.ps1 @chakradharjalla
+/engine/start-browser.ps1 @chakradharjalla

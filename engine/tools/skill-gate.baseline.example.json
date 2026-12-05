@@ -1,0 +1,22 @@
+{
+  "_about": "EXAMPLE only. Copy it to a file outside the repo that only the owner edits, then add one entry per tool after reading its entry point and network calls. verdict must be \"approved\" for the gate to pass the tool. Set touches_personal_data true for anything that sees the profile, resume or answers: the gate then refuses an unpinned or @latest install of it.",
+  "version": 1,
+  "tools": [
+    {
+      "name": "playwright",
+      "version": "0.0.41",
+      "dateRead": "2026-12-04",
+      "verdict": "approved",
+      "touches_personal_data": true,
+      "notes": "browser driver for the apply lane; read the entry point, pinned after the first trial"
+    },
+    {
+      "name": "context7",
+      "version": "latest",
+      "dateRead": "2026-12-04",
+      "verdict": "approved",
+      "touches_personal_data": false,
+      "notes": "docs lookup only; sends library names, nothing from the profile"
+    }
+  ]
+}

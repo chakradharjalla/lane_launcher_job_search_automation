@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "updated": "2026-12-04",
+  "holdMechanism": { "label": "hold", "source": "careful example: same hold flag as the shipped default" },
+  "autoSubmit": {
+    "enabled": false,
+    "minScore": 75,
+    "sites": ["greenhouse", "lever", "ashby"],
+    "requireVerifierPass": true,
+    "source": "careful example: the engine fills and validates, the owner approves"
+  },
+  "caps": { "perHour": 2, "perDay": 8, "perCompanyPerWeek": 1, "source": "careful example: the strict caps of the first release" },
+  "excludedSites": [
+    { "site": "linkedin.com", "reason": "terms of service forbid automation", "source": "RESPONSIBLE-USE.md" }
+  ],
+  "excludedCompanies": [],
+  "gatedQuestions": [
+    { "category": "work-authorization", "source": "careful example: same gated category as the shipped default" },
+    { "category": "sponsorship", "source": "careful example: same gated category as the shipped default" },
+    { "category": "salary", "source": "careful example: same gated category as the shipped default" },
+    { "category": "demographics", "source": "careful example: same gated category as the shipped default" },
+    { "category": "disability", "source": "careful example: same gated category as the shipped default" },
+    { "category": "veteran", "source": "careful example: same gated category as the shipped default" },
+    { "category": "criminal-history", "source": "careful example: same gated category as the shipped default" },
+    { "category": "clearance", "source": "careful example: same gated category as the shipped default" },
+    { "category": "legal-attestation", "source": "careful example: same gated category as the shipped default" }
+  ],
+  "frozenItems": [],
+  "sequencing": []
+}

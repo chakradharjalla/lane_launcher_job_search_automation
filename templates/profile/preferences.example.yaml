@@ -1,0 +1,34 @@
+# preferences.example.yaml : TEMPLATE. engine/init-home.ps1 copies it ONCE to <home>/profile/preferences.yaml.
+# Edit the COPY. This file says what to look for; it holds no sensitive answers (those are in answers.yaml).
+#
+# The fake values below (Example Staffing Co, Exampleville) are placeholders: replace them with your own.
+# Same plain-YAML rules as answers.yaml: spaces not tabs, true/false not yes/no, quote anything with a comma inside a [list].
+
+# Job titles you want, best match first.
+titles:
+  - Software Engineer
+  - Backend Developer
+  - Platform Engineer
+
+# Where you would work. Use the wording job boards use.
+locations:
+  - Remote (United States)
+  - Exampleville, EX
+
+# One of: remote_only, hybrid_ok, onsite_ok
+remote: remote_only
+
+# Levels you would take, for example [junior, mid, senior, staff]
+seniority: [mid, senior]
+
+# The lowest fit score (1.0 to 5.0) worth tailoring and applying for. The scorer's own floor is 4.0; going lower only adds noise.
+minimum_fit_score: 4.0
+
+# Never show or apply to these.
+exclusions:
+  companies:
+    - Example Staffing Co
+  keywords:
+    - intern
+    - commission only
+    - security clearance

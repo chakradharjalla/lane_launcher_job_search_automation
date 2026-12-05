@@ -1,0 +1,47 @@
+# Runtime data lives in ~/.jobpilot (outside the repo). These are belt and braces.
+.env
+.env.*
+!.env.example
+secret.key
+*.key
+*.pem
+*.db
+*.sqlite
+*.sqlite3
+data/
+logs/
+runs/
+screenshots/
+staging/
+chrome-profile/
+profile/
+vault/
+answers.yaml
+preferences.yaml
+resume*
+*.bak-*
+*.bak
+# generated at run time
+engine/opencode/lane-config.generated.json
+engine/opencode/cooldowns*.json
+engine/opencode/cursor*.txt
+engine/opencode/models.txt
+engine/opencode/models.terms.md
+# tooling
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+.headroom/
+# graphify: commit only graph.json, GRAPH_REPORT.md and graph.html (working files and the cache hold machine paths)
+graphify-out/*
+!graphify-out/graph.json
+!graphify-out/GRAPH_REPORT.md
+!graphify-out/graph.html
+.serena/
+.idea/
+.vscode/
+*.log
+# kill-switch and state markers must never be committed
+*-off.txt
+*-pause.txt

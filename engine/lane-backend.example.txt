@@ -1,0 +1,25 @@
+# Copy to $JOBPILOT_HOME/state/lane-backend.txt (or let `pwsh engine/backend.ps1 free` write it). Read at every trigger; `pwsh engine/backend.ps1 status` shows what it means per lane.
+# No file = backend=free: the OpenCode pool and local (Ollama) models, nothing paid, no Claude plan needed.
+#   free     every lane runs on the pool and local models (engine/opencode/models.txt). The default.
+#   max      every lane runs on your Claude plan (`claude -p`). Still supported.
+#   gateway  the plan first; the paid gateway only while a KNOWN window is full AND gateway_daily_usd is above 0. Unknown data never moves a lane.
+backend=free
+
+# When the primary backend REFUSES to start or fails before any work (a limit, no model, the kill switch, an auth stand-down), the other backend may take that same trigger ONCE.
+#   none (default) | max (free refused, so the plan runs it) | free (the plan refused, so the pool or a local model runs it)
+# Never after a timeout, an output-cap stop, a cost stop or any failure after tool use. A personal-data lane falls back to local models only, never to a cloud class.
+fallback=none
+
+# Claude model chain for backend=max (and fallback=max). Aliases in order; empty = no --model, the CLI chooses. A model that hits a limit with no tool use is cooled
+# (state/claude-cooldowns.json, until the reset time the message names, else 30 minutes) and the next alias runs the same trigger. max_rotate=true starts each trigger one alias further on.
+# An alias is lower-case letters, digits, dot, hyphen or [ ] only; anything else is refused. (The CLI's own --fallback-model is not used: this file and the cooldown file are the source of truth.)
+# max_models=opus,sonnet
+# max_rotate=false
+
+# Lines you rarely need:
+# opencode_lanes=discover,score    (lanes that run on the pool even under backend=max or gateway)
+# pii_lanes=score                  (lanes ADDED to the personal-data list; the default list below can never be shortened, an empty value keeps it)
+# The personal-data lanes are apply-run, tailor, verify, followup, interview-prep and review: they run on a LOCAL model only, whatever any terms record says.
+max_full_pct=97
+# the paid gateway is off: 0 means it may spend nothing. Set a number only after you made a spend-limited key.
+gateway_daily_usd=0

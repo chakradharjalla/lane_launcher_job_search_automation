@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "updated": "2026-12-04",
+  "holdMechanism": { "label": "hold", "source": "shipped default" },
+  "autoSubmit": {
+    "enabled": true,
+    "minScore": 75,
+    "sites": ["greenhouse", "lever", "ashby"],
+    "requireVerifierPass": true,
+    "source": "relaxed default: owner chose minimal approvals; the door still runs every automatic check"
+  },
+  "caps": { "perHour": 3, "perDay": 12, "perCompanyPerWeek": 1, "source": "relaxed default: owner chose minimal approvals; the door still runs every automatic check" },
+  "excludedSites": [
+    { "site": "linkedin.com", "reason": "terms of service forbid automation", "source": "RESPONSIBLE-USE.md" }
+  ],
+  "excludedCompanies": [],
+  "gatedQuestions": [
+    { "category": "work-authorization", "source": "shipped default" },
+    { "category": "sponsorship", "source": "shipped default" },
+    { "category": "salary", "source": "shipped default" },
+    { "category": "demographics", "source": "shipped default" },
+    { "category": "disability", "source": "shipped default" },
+    { "category": "veteran", "source": "shipped default" },
+    { "category": "criminal-history", "source": "shipped default" },
+    { "category": "clearance", "source": "shipped default" },
+    { "category": "legal-attestation", "source": "shipped default" }
+  ],
+  "frozenItems": [],
+  "sequencing": []
+}

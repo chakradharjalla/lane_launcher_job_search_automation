@@ -1,0 +1,23 @@
+title = "jobpilot gitleaks config"
+
+# Start from the maintained default rule set; this file only adds narrow, explained allowances.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fake values in documentation and test fixtures only"
+
+# Allowance 1: committed fixtures. Every value under these folders must be an obviously fake placeholder
+# (ExampleCo, jane@example.com, 555-0100). Real-looking secrets are built at test time and never committed.
+paths = [
+  '''^tests/fixtures/''',
+  '''^docs/examples/''',
+]
+
+# Allowance 2: a finding whose text contains one of these words is a placeholder written on purpose.
+# A real secret never contains them; do not add words here to silence a real finding.
+stopwords = [
+  "example",
+  "placeholder",
+  "changeme",
+]

@@ -1,0 +1,12 @@
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.28.0 # pin before use: confirm the latest release tag, then pin its full commit sha
+    hooks:
+      - id: gitleaks
+  - repo: local
+    hooks:
+      - id: scan-identifiers
+        name: identifier scan (personal paths, key headers, tokens, non-example.com addresses)
+        entry: pwsh -NoProfile -File scripts/scan-identifiers.ps1
+        language: system
+        pass_filenames: true

@@ -1,0 +1,11 @@
+{
+  "_note": "Copy to <JOBPILOT_HOME>/discover.json. boards: greenhouse:<token>, lever:<site>, ashby:<name> (the name in the company's careers-page link). lever_eu: Lever sites on the EU host. Replace the user_agent contact with a real address or link of yours: a live run refuses the example one.",
+  "boards": ["greenhouse:acme", "lever:acme-labs", "ashby:acme-works"],
+  "lever_eu": [],
+  "include_keywords": ["engineer", "developer"],
+  "exclude_keywords": ["intern", "principal", "security clearance"],
+  "max_new_per_run": 50,
+  "queue_freeze_at": 200,
+  "pause_seconds": 1.5,
+  "user_agent": "job-engine-discover/1.0 (contact@example.com)"
+}

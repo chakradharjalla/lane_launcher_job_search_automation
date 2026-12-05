@@ -1,0 +1,2 @@
+# OPTIONAL: PyYAML is used for answers.yaml if it is installed; without it the built-in reader (miniyaml.py) handles plain 'key: value' files. Install it only if you want it.
+PyYAML==6.0.3

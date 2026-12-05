@@ -1,0 +1,65 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# Every third-party action below is referenced by tag and marked "pin before use": before the first public push,
+# replace each tag with the full commit sha it points to (Dependabot keeps pinned shas current).
+jobs:
+  pwsh-tests:
+    name: pwsh tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4 # pin before use
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5 # pin before use
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pyyaml # the asset tests parse YAML
+      - name: run all tests
+        shell: pwsh
+        run: pwsh -NoProfile -File run-all-tests.ps1
+
+  python-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4 # pin before use
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5 # pin before use
+        with:
+          python-version: '3.12'
+      - run: python -I -m unittest discover -s tests/py -t tests/py -p "test_*.py"
+
+  gitleaks:
+    name: gitleaks (full history)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4 # pin before use
+        with:
+          fetch-depth: 0 # the whole history, not just the tip
+          persist-credentials: false
+      - uses: gitleaks/gitleaks-action@v2 # pin before use
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  identifier-scan:
+    name: identifier scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4 # pin before use
+        with:
+          persist-credentials: false
+      - name: fail on personal paths, key headers, tokens and non-example.com addresses
+        shell: pwsh
+        run: pwsh -NoProfile -File scripts/scan-identifiers.ps1

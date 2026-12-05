@@ -1,0 +1,16 @@
+{
+  "enabledPlugins": {
+    "stripe@claude-plugins-official": false,
+    "sentry@claude-plugins-official": false,
+    "neon@claude-plugins-official": false,
+    "cloudflare@claude-plugins-official": false,
+    "frontend-design@claude-plugins-official": false,
+    "claude-code-setup@claude-plugins-official": false,
+    "code-review@claude-plugins-official": false,
+    "github@claude-plugins-official": false,
+    "gitlab@claude-plugins-official": false
+  },
+  "env": {
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:20128"
+  }
+}

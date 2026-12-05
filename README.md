@@ -1,2 +1,309 @@
-# lane_launcher_job_search_automation
-lane_launcher_job_search_automation
+# Job Pilot: an automatic job-search helper that you can leave running
+
+Job Pilot looks for jobs, scores them against what you want, rewrites your resume truthfully for each good match, fills in the application form, double-checks the filled form, follows up on replies, prepares you for interviews (`interview-prep`), and keeps a tidy list of everything it did. It is built to run while you are away from your computer.
+
+It is **careful by design**: it never invents anything about you, it never types a password, it stops and asks you (one item at a time, without blocking the rest) when it is not sure, and **nothing is ever submitted until you set up a submitter yourself** (see [Step 9](#step-9-optional-let-it-submit-for-you)). You can stop everything with one command at any time.
+
+> **Read [`RESPONSIBLE-USE.md`](RESPONSIBLE-USE.md) first.** Many job sites limit automated use in their terms of service. You are responsible for how you use this.
+
+**Time needed:** about 30 minutes for the first setup. **Cost:** free by default (no paid service is switched on).
+
+---
+
+## Contents
+
+1. [What you need](#what-you-need)
+2. [Which setup fits my computer?](#which-setup-fits-my-computer)
+3. [Setup, step by step](#setup-step-by-step) (Windows and Mac)
+4. [Every day: how to use it](#every-day-how-to-use-it)
+5. [Stop buttons](#stop-buttons-kill-switches)
+6. [Something went wrong](#something-went-wrong-troubleshooting)
+7. [Remove everything](#remove-everything)
+8. [How it works, in plain words](#how-it-works-in-plain-words)
+9. [For developers](#for-developers)
+
+---
+
+## What you need
+
+You do **not** need to install everything by hand. The setup script checks your computer, tells you exactly what is missing, and (only if you ask it to) installs it.
+
+| Program | Why | Needed for | How to get it |
+|---|---|---|---|
+| **PowerShell 7** (`pwsh`) | Every script in this project runs in it | Everything | Windows: `winget install --id Microsoft.PowerShell --source winget`. Mac: `brew install powershell` (or the installer from <https://aka.ms/powershell-release?tag=stable>) |
+| **Python 3.11 or newer** | The ledger, form checker and door | Everything | Windows: `winget install --id Python.Python.3.13 --source winget`. Mac: `brew install python@3.13` |
+| **Git** | To download this project (and update it) | Getting the code | Windows: `winget install --id Git.Git --source winget`. Mac: `xcode-select --install` or `brew install git` |
+| **Google Chrome** | A separate Chrome window the filler drives | Filling forms | <https://www.google.com/chrome/> |
+| **Node.js 22 or newer** | Starts the browser tool | Filling forms | Windows: `winget install --id OpenJS.NodeJS.LTS --source winget`. Mac: `brew install node` |
+| **OpenCode** | Runs the free models | Free model pool | Install by hand from <https://opencode.ai/docs/> |
+| **Ollama** | Runs models **on your own computer**, so your personal data never leaves it | Lanes that touch your personal data | <https://ollama.com/download> |
+
+No accounts, no API keys and no credit card are needed for the default setup. Python needs **no extra packages** (it uses only what ships with Python).
+
+On a Mac without Homebrew, install it first from <https://brew.sh> (one line, shown on that page), or install each program from its own website.
+
+## Which setup fits my computer?
+
+Pick one. The setup script prints a recommendation for your computer too.
+
+| You have | Choose | What works |
+|---|---|---|
+| A **Claude plan** (Pro or Max) | `backend=max` | Everything. Simplest. Your résumé and answers go to Claude, under your plan's terms. |
+| **16 GB of memory or more**, no Claude plan | `backend=free` (the default) + Ollama | Everything, free, and your personal data stays on your computer. |
+| **8 GB of memory**, no Claude plan | `backend=free` | Finding and scoring jobs works (those lanes carry no personal data). Résumé tailoring and form filling need a model on your computer, which 8 GB cannot run well: you apply by hand to the jobs it ranks. |
+
+**The privacy rule:** the lanes that see your personal data (`tailor`, `apply-run`, `verify`, `followup`, `interview-prep`, `review`) only ever run on a model **on your own computer**, or on your Claude plan if you choose `backend=max`. They never use a free cloud model, whatever any setting says. The two lanes that see only public job postings (`discover`, `score`) may use free cloud models.
+
+---
+
+## Setup, step by step
+
+Each step says what to type and what you should see. Every command is safe to run twice.
+
+### Step 1. Open a terminal
+
+- **Windows:** press the Windows key, type `PowerShell`, and open **PowerShell 7** if you have it, or ordinary **Windows PowerShell** (the blue window) if you do not yet. Either works for step 2 and step 3.
+- **Mac:** open **Terminal** (press Cmd+Space, type `Terminal`).
+
+### Step 2. Get PowerShell 7
+
+Skip this step if `pwsh --version` already prints `PowerShell 7.x`.
+
+- **Windows** (in any PowerShell window):
+  ```powershell
+  winget install --id Microsoft.PowerShell --source winget
+  ```
+  Then **close the window and open a new one** (a new program only shows up in a new window). Type `pwsh` to start PowerShell 7.
+  If `winget` is not found, install "App Installer" from the Microsoft Store, or download the installer from <https://aka.ms/powershell-release?tag=stable>.
+- **Mac:**
+  ```bash
+  brew install powershell
+  ```
+  Then open a new Terminal window.
+
+### Step 3. Download this project
+
+```bash
+git clone https://github.com/chakradharjalla/lane_launcher_job_search_automation.git
+cd lane_launcher_job_search_automation
+```
+
+No Git? On the project's web page choose **Code, then Download ZIP**, unzip it, and open a terminal in that folder.
+
+### Step 4. Run the setup script
+
+- **Windows** (PowerShell 7):
+  ```powershell
+  pwsh -NoProfile -File .\setup.ps1
+  ```
+  If Windows says the script is blocked (this happens after a ZIP download), run this instead:
+  ```powershell
+  pwsh -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1
+  ```
+- **Mac and Linux:**
+  ```bash
+  bash setup.sh
+  ```
+
+It prints numbered steps. It checks which programs you have, makes your private folder (`~/.jobpilot`), copies starter files into it, suggests a local model for your computer's memory, runs a self-check, and ends with a short list: **"You still need to do N things"**. Follow that list; the next steps below explain each item.
+
+Want it to install the missing programs for you? Add `-InstallMissing` (Windows) or `--install-missing` (Mac). It prints each command and asks **y/N** before running it. Nothing is installed without that flag. Want to look without changing anything? Add `-Check` (Windows) or `--check` (Mac).
+
+When setup finishes with no red **FAIL** lines, you are ready for the next step.
+
+> Your private data (profile, résumé, answers, job list, browser sign-ins, logs) lives in `~/.jobpilot` (on Windows: `%USERPROFILE%\.jobpilot`), **outside** this project folder, so it can never be uploaded by accident. Each person has their own. To use another folder, set the `JOBPILOT_HOME` environment variable permanently.
+
+### Step 5. Fill in your profile (the most important step)
+
+Three files were copied to `~/.jobpilot/profile/`. Open each in any text editor (Notepad, TextEdit, VS Code) and replace the example text (the example person is "Ann Example", `ann@example.com`).
+
+| File | What to put in it |
+|---|---|
+| `answers.yaml` | Your contact details and your answers to common questions (work authorization, sponsorship, salary, and so on). **Leave a sensitive answer as `null` unless you are sure.** A `null` makes Job Pilot stop and ask you; a wrong stored answer would be submitted as written. |
+| `preferences.yaml` | What you want: job titles, locations, remote or not, seniority, the lowest fit score to accept (4.0 out of 5 by default), and companies or words to exclude. |
+| `resume.md` | Your master résumé, **one fact per line**. Every claim in a tailored résumé must quote a line from this file, so anything you leave out cannot be claimed. |
+
+Also open `~/.jobpilot/discover.json`: replace the example contact line with your own email address (job boards ask polite programs to identify themselves) and list the companies whose job boards you want read (Greenhouse, Lever and Ashby boards are supported).
+
+Writing rules for the `.yaml` files: spaces not tabs, one `key: value` per line, put quotes around phone numbers and zip codes (`"02134"`), and write `true` or `false`. A mistake is reported as `answers.yaml line N: ...`. More in [`templates/README.md`](templates/README.md).
+
+Check your work any time (changes nothing):
+```bash
+pwsh -NoProfile -File setup.ps1 -Check
+```
+
+### Step 6. Models
+
+Skip the parts that do not apply to the setup you chose above.
+
+- **Claude plan (`backend=max`):** install Claude Code, sign in once (`claude` in a terminal), then write `backend=max` in `~/.jobpilot/state/lane-backend.txt`.
+- **Free pool:** install OpenCode (<https://opencode.ai/docs/>), then run `opencode models` and note which models are free today (names change every few weeks). Open `engine/opencode/models.txt` in this project. The example lines arrive commented out with `#`: remove the `#` on the models you have (and put the name you saw in place of the example one), best first.
+- **A model on your own computer** (needed for personal-data lanes on the free setup): install Ollama, then open <https://ollama.com/library>, pick a model that supports **tools** and fits your memory, and run `ollama pull <name>`. Add the line `ollama/<name>` to `engine/opencode/models.txt`. Add **two different local models** if you can: the checker lane refuses to use the same model that filled the form.
+
+See what the engine will use for each lane (offline, changes nothing):
+```bash
+pwsh -NoProfile -File engine/backend.ps1 status
+```
+
+### Step 7. Start the dedicated browser and sign in once
+
+Job Pilot drives its **own** Chrome window, never your everyday one (recent Chrome versions refuse remote control of your normal profile, and this keeps your own browsing separate).
+
+```bash
+pwsh -NoProfile -File engine/start-browser.ps1
+```
+
+A new Chrome window opens. In it, **sign in by hand** to the job sites you use (you do this once; the window remembers). Leave the window open (you can minimise it). Job Pilot never types your passwords: when a site asks for a login or a code, it parks that one job and asks you.
+
+Want to see the command without starting anything? Add `-PlanOnly`.
+
+### Step 8. Try it without risk, then switch it on
+
+1. **Dry run** (builds the instructions for one lane and starts no model):
+   ```bash
+   pwsh -NoProfile -File engine/launch-lane.ps1 -Lane discover -DryRun
+   ```
+2. **Look at the status** (counts, caps, what is on or off):
+   ```bash
+   pwsh -NoProfile -File engine/status.ps1
+   ```
+3. **Register everything with the scheduler.** This puts every lane and job on your computer's scheduler (Task Scheduler on Windows, launchd on Mac, systemd timers on Linux), each **switched off**:
+   - Windows: `pwsh -NoProfile -File engine/register/register-all.ps1`
+   - Mac and Linux: `bash engine/register/register-all.sh`
+4. **Switch them on** when you are happy (add `-Enable` on Windows, `--enable` on Mac and Linux):
+   - Windows: `pwsh -NoProfile -File engine/register/register-all.ps1 -Enable`
+   - Mac and Linux: `bash engine/register/register-all.sh --enable`
+
+   You can run these again safely: a task that already exists is never replaced, and with `-Enable` / `--enable` it is switched on.
+
+Your computer must be **awake and signed in** at the scheduled times (the browser needs your session). On a laptop, plug it in and switch off sleep while it runs.
+
+### Step 9 (optional). Let it submit for you
+
+Out of the box Job Pilot **prepares everything and submits nothing**: it finds, scores, tailors, fills the form in a dry run, and checks it. Ready jobs wait for you. You can apply by hand, using what it prepared.
+
+To let it press Submit itself, you must provide a **submitter**: a small command you trust that opens the filled form and presses the button. This project does not ship one on purpose, so that you decide what presses Submit. Put the command on one line in `~/.jobpilot/state/submitter.txt`. The full contract (how it is called, the timeout, what it must check before clicking) is in [`docs/WIRING-GUIDE.md`](docs/WIRING-GUIDE.md). Even then the **door** applies every check first: daily caps, an excluded-companies list, the kill switches, "the form is the same one that was checked", and "this job was not already submitted".
+
+To see what is ready for submission: `python3 -I engine/door/apply_door.py --ready` (Windows: `python`).
+
+---
+
+## Every day: how to use it
+
+| I want to... | Run |
+|---|---|
+| See what happened and what is on or off | `pwsh -NoProfile -File engine/status.ps1` |
+| Read today's summary | `pwsh -NoProfile -File engine/digest.ps1` |
+| Answer the questions it parked | `python3 -I engine/tools/review_desk.py --home ~/.jobpilot --serve` (Windows: `python -I engine/tools/review_desk.py --home $HOME/.jobpilot --serve`), then open <http://127.0.0.1:8765> |
+| See which model each lane uses | `pwsh -NoProfile -File engine/backend.ps1 status` |
+| Check that everything is still healthy | `pwsh -NoProfile -File engine/preflight.ps1` |
+| Read the weekly report (written on Mondays) | `~/.jobpilot/logs/analytics-<date>.txt` (Windows: `%USERPROFILE%\.jobpilot\logs\`) |
+
+**What "needs-human" means.** One job is waiting for you (a CAPTCHA, a login, a question with no stored answer, an unclear legal statement). Everything else carries on. The review desk shows each item with the reason, the posting link and the exact question. It runs only on your own computer (`127.0.0.1`) and never submits anything.
+
+**Nothing is ever sent for you:** replies to recruiters, thank-you notes and negotiation notes are written as drafts you copy and send yourself.
+
+## Stop buttons (kill switches)
+
+One command each. They take effect at the next start of anything.
+
+```bash
+pwsh -NoProfile -File engine/kill-switch.ps1 -Name engine -On      # stop everything
+pwsh -NoProfile -File engine/kill-switch.ps1 -Name apply -On       # stop all submissions only
+pwsh -NoProfile -File engine/kill-switch.ps1 -Name opencode -On    # stop the free model pool
+pwsh -NoProfile -File engine/kill-switch.ps1 -Name tailor -On      # pause one lane (any lane name)
+pwsh -NoProfile -File engine/kill-switch.ps1 -Name engine -Off     # resume (same name, -Off)
+pwsh -NoProfile -File engine/kill-switch.ps1 -Name engine -Status  # show it
+```
+
+A switch is just a file in `~/.jobpilot/state/` (`engine-off.txt`, `apply-off.txt`, `opencode-off.txt`, `<lane>-pause.txt`). Creating the file stops it; deleting the file resumes.
+
+## Something went wrong (troubleshooting)
+
+| What you see | What it means and what to do |
+|---|---|
+| `pwsh: command not found` or "not recognized" | PowerShell 7 is not installed, or you must open a **new** terminal window after installing it. See [Step 2](#step-2-get-powershell-7). |
+| "running scripts is disabled" or "is not digitally signed" (Windows) | A ZIP download blocks scripts. Run `pwsh -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1`, or unblock the folder once: `Get-ChildItem -Recurse . \| Unblock-File`. |
+| `python` opens the Microsoft Store (Windows) | The Store "alias" is in the way. Install Python with `winget install --id Python.Python.3.13 --source winget`, open a **new** window, and check `python --version`. (Settings, Apps, Advanced app settings, App execution aliases: switch off the two "python" entries.) |
+| Mac asks to install "command line developer tools" | Click **Install** (a few minutes), then run the command again. This gives you Git and Python. |
+| `python3: command not found` (Mac and Linux) | `brew install python@3.13` (Mac) or your distribution's `python3` package, then open a new terminal. |
+| Setup says **FAIL** for something | Each FAIL says what is wrong, why it matters and the exact command to fix it for your system. Run that command, then run setup again. |
+| Chrome opens but the filler cannot connect | Use the Chrome window started by `engine/start-browser.ps1`, not your usual one. If the port is busy it tells you; close the other program or pass `-Port 9223`. |
+| A lane logs `skipped-lowram` or `skipped-lowdisk` | Not enough free memory (800 MB) or disk (10 GB). Close programs or free space; it tries again at the next slot. |
+| A lane logs `skipped-nowork` | Nothing to do for that lane right now. Normal. |
+| A lane logs `skipped-daycap` | That lane reached its daily limit. Normal; it resumes tomorrow. |
+| Tailoring and form filling never run | They need a model on your own computer (or `backend=max`). See [Step 6](#step-6-models) and `engine/backend.ps1 status` (it states the reason per lane). |
+| `gates-invalid` | `queue/gates.json` has a typo. Compare with `queue/gates.careful.example.json`. |
+| `answers.yaml line N: ...` | A formatting slip on that line. See the rules in [`templates/README.md`](templates/README.md). |
+| Nothing happens at the scheduled times | The tasks are registered **off** until you add `-Enable` (`--enable`). Your computer must be awake and signed in. Look at `engine/status.ps1`. |
+| Something looks wrong and you are unsure | Run the stop button (`-Name engine -On`) first, then look at `~/.jobpilot/logs/run.log` (one line per lane start, with the reason). |
+
+## Remove everything
+
+1. Stop and unschedule. Windows, one task at a time: `Unregister-ScheduledTask -TaskName JobPilot-<name> -Confirm:$false` (names are in `Get-ScheduledTask JobPilot-*`). Mac: delete the files `~/Library/LaunchAgents/com.jobpilot.*.plist` after `launchctl bootout gui/$(id -u)/com.jobpilot.<name>` for each. Linux: `systemctl --user disable --now jobpilot-<name>.timer`.
+2. Delete the project folder.
+3. Delete `~/.jobpilot` if you want your data gone too (it holds your résumé, answers and job list).
+
+---
+
+## How it works, in plain words
+
+A scheduler wakes a small, tightly fenced assistant (a "lane") at set times. Each lane does one job and goes back to sleep:
+
+| Lane | What it does |
+|---|---|
+| `discover` | Finds postings from public search results and adds them to your list. It has no browser and never sees your sign-ins. (A separate no-model job, `ats-discover`, reads the Greenhouse, Lever and Ashby boards you listed.) |
+| `score` | Reads each posting and rates the fit from 1 to 5; weak matches are skipped by code. |
+| `tailor` | Rewrites your résumé for one job, using only facts from your `resume.md`. A checker refuses any invented number, date or name. |
+| `apply-run` | Fills the application form (it cannot click or press keys). |
+| `verify` | A different model double-checks the filled form. |
+| `followup` | Reads replies and moves each job through its stages (applied, screening, interview, offer, rejected, no reply). Drafts only. |
+| `interview-prep` | Prepares notes for jobs at the interview stage. Drafts only. |
+
+Three more jobs run on timers with **no model**: `ats-discover` (reads the public job boards you listed, five times a day), `ghost-sweep` (daily: an application with no reply for 21 days is closed as ghosted) and `weekly-analytics` (Mondays: a plain-text report of your funnel in `~/.jobpilot/logs/`).
+
+**Models propose; scripts dispose.** Anything that cannot be undone (submitting, caps, the job list, passwords, the stop buttons) is done by plain deterministic code, not by a model. No lane is given a click or key-press tool at all, so only the **submitter** you configure can ever press Submit, and only after the door's checks.
+
+**It never retries blindly.** One start, one attempt, one line in the log. If a free model hits a limit, it moves to the next model, and may fall back to the other backend only when no work had been done yet. `fallback=max` never carries a personal-data lane to Claude: it is refused with `skipped-nowork cause=fallback-refused-pii` unless you write `fallback_pii=allow` in `~/.jobpilot/state/lane-backend.txt`.
+
+Principles that never bend:
+
+1. **Truthful only.** Never invents experience, dates, work authorization or salary. An unanswered required question stops that application and asks you.
+2. **Secrets never travel.** Nothing secret goes in a file in this project, a prompt or a log. A secret scanner runs in CI and before each commit.
+3. **Deterministic code decides irreversible things.**
+4. **Free first, honestly.** Nothing paid is on by default: the default backend is `free`, free cloud models only ever see public job postings, and the model terms file is a record, not a switch.
+5. **Human gates stay human.** CAPTCHAs, identity checks, two-factor prompts, legal attestations and anything that costs money are never decided by a lane.
+6. **Only the door submits.**
+
+---
+
+## For developers
+
+| Path | What it is |
+|---|---|
+| `setup.ps1`, `setup.sh` | First-run check and home-folder setup. |
+| `engine/launch-lane.ps1`, `engine/lib/` | The lane launcher: lock, memory and disk floor, kill switches, day cap, run log, backend choice. |
+| `engine/opencode/` | The free-model adapter (pool, rotation, cooldown, cost tripwire). `.ps1` and `.sh` twins. |
+| `engine/tools/` | Ledger (SQLite), validator, evaluator, follow-up state machine, review desk, ingest screening, ATS discovery, weekly analytics, and the MCP tool servers each lane gets. Python 3.11, standard library only. |
+| `engine/door/apply_door.py` | The only path that may submit. |
+| `engine/submit-ready.ps1` | The autopilot runner that hands ready jobs to the door. |
+| `engine/register/` | Scheduler registration for Windows, macOS and Linux (`register-all` registers everything). |
+| `queue/gates.json` | Policy as data: caps, excluded companies and sites, gated questions. `queue/gates.careful.example.json` is a stricter version. |
+| `lanes/`, `agents/` | The lane briefs and agent roles. |
+| `docs/` | The wiring guide, architecture, tools and test references, and verified facts. |
+| `templates/` | The starter profile files. |
+| `graphify-out/` | A generated map of the code (open `graph.html`, read `GRAPH_REPORT.md`). |
+
+Run the tests (offline, no model, no browser; one file per process so a small machine copes):
+
+```bash
+pwsh -NoProfile -File run-all-tests.ps1
+python3 -I -m unittest discover -s tests/py        # Windows: python -I -m unittest discover -s tests/py
+pwsh -NoProfile -File scripts/scan-identifiers.ps1   # checks that no personal identifier is in the repo
+```
+
+More: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/WIRING-GUIDE.md`](docs/WIRING-GUIDE.md), [`SOURCES.md`](SOURCES.md) (where each part came from), [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), [`SECURITY.md`](SECURITY.md), [`CONTRIBUTING.md`](CONTRIBUTING.md). A note on a tool we checked and do not use: [`docs/OPENCLAW.md`](docs/OPENCLAW.md).
+
+## License
+
+MIT. See [`LICENSE`](LICENSE).

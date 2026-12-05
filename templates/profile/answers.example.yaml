@@ -1,0 +1,80 @@
+# answers.example.yaml : TEMPLATE. engine/init-home.ps1 copies it ONCE to <home>/profile/answers.yaml (never over a file that exists).
+# Edit the COPY in your home folder, never this template, and never commit the copy.
+#
+# Every value below is obviously fake (Ann Example, example.com, +1 555 0100). Replace them with your own.
+#
+# How the engine uses this file
+#   - A form answer must come from here (or from your resume, or from an answer you approved). Nothing is guessed.
+#   - null means "no answer stored": the engine will ASK (the application stops as needs-answer) instead of guessing.
+#     Every sensitive question below is null on purpose. Fill one in only when you are sure of the answer.
+#
+# Rules for this file (the engine reads it without any YAML library, so keep it plain)
+#   - Use spaces to indent, never tabs. One "key: value" per line. Lists are "- item" lines or [a, b, c].
+#   - Write true or false (not yes / no / on / off). Put quotes around phone numbers, zip codes and versions.
+#   - No anchors (&), no {braces}, no multi-line text, no "---" lines. A bad line is reported with its line number.
+
+contact:
+  first: Ann
+  last: Example
+  email: ann@example.com
+  phone: "+1 555 0100"
+  city: Exampleville
+  state: EX
+  country: US
+
+links:
+  linkedin: https://example.com/in/ann-example
+  github: https://example.com/ann-example
+  portfolio: https://example.com/ann-example/work
+
+availability:
+  start_date: "2 weeks after an offer"
+
+# ---------------------------------------------------------------------------------------------------------------
+# Sensitive ("gated") answers. All null until YOU fill them. A null makes the engine stop and ask you.
+# The key names below are the ones the engine looks under; do not rename the top-level names.
+# ---------------------------------------------------------------------------------------------------------------
+
+work_authorization:
+  us: null              # true or false: are you legally authorized to work in the United States? Answer only if you are certain.
+
+sponsorship:
+  now: null             # true or false: will you need visa sponsorship now?
+  future: null          # true or false: will you need sponsorship in the future?
+
+salary:
+  expected_min: null    # a plain number such as 90000 (no currency sign, no commas). null = ask me every time.
+
+demographics:
+  gender: null          # the exact text you want on a form, for example "Prefer not to say". null = ask.
+  race_ethnicity: null  # same: exact form text, or null
+  hispanic_latino: null # same: exact form text, or null
+  pronouns: null        # same: exact form text, or null
+
+disability:
+  status: null          # exact form text, for example "I do not wish to answer", or null
+
+veteran:
+  status: null          # exact form text, for example "I am not a protected veteran", or null
+
+criminal_history:
+  convicted: null       # true or false. Leave null unless you are sure; many forms word this differently by country.
+
+clearance:
+  level: null           # for example "None", or the level you hold. null = ask.
+
+legal:
+  attestation_ok: null  # Leave null. Attestations and signatures are parked for a human to do, whatever is written here.
+
+relocation:
+  willing: null         # true or false: would you relocate? null = ask.
+
+# Optional policy: set policy to decline_to_answer if you want every demographic question answered with a decline phrase.
+# null means the engine asks you instead.
+eeo:
+  policy: null
+
+# Answers you approved for one-off questions go here, as "question text": "your answer". Example (remove the leading #):
+#   "Why do you want to work here?": "Your own words."
+# Leave it null until you have one.
+custom: null

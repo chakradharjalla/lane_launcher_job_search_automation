@@ -1,0 +1,40 @@
+# TEMPLATE for the model pool. Model names rot within weeks, so this file lists NO real model on purpose.
+#
+# How to use it:
+#   1. Copy this file to models.txt in the same folder (models.txt is yours; keep it out of git).
+#   2. Run `opencode models` (and `ollama list`) and note what is free or local TODAY.
+#   3. For each model you really have, remove the # in front of its line and put the id you saw in its place. Order = preference inside a class.
+#
+# Every id gets a SOURCE CLASS from its text alone (the adapter and engine/backend.ps1 status show it):
+#   opencode-free    opencode/<name>-free, opencode-go/<name>-free, or exactly opencode/big-pickle
+#   openrouter-free  openrouter/<vendor>/<name>:free
+#   ollama-cloud     ollama/<name>:cloud or ollama/<name>:<size>-cloud   (served by a provider: it sees the prompt)
+#   local            any other ollama/<name>[:<tag>]                      (runs on this machine: nothing leaves it)
+# Anything else (a bare google/... or openai/... id, a typo) is rejected with "free tier cannot be verified from the id".
+#
+# Who may use which class (one table, engine/lib/backend.lib.ps1):
+#   score and discover   opencode-free, openrouter-free, ollama-cloud, then local, in that order
+#   apply-run, tailor, verify, followup, interview-prep, review   LOCAL ONLY. These lanes carry personal data, so no cloud class ever serves them,
+#                        whatever models.terms.md says. With no local model they refuse to start (cause opencode-pii-local) and nothing is called.
+#   verify never runs on the model that last ran apply-run, so keep at least TWO local models (preflight warns under two).
+#
+# Other rules the adapter enforces, every run:
+#   - for the cloud classes, an id that OpenCode's price catalog (~/.cache/opencode/models.json) prices above zero is dropped, even if its name says free;
+#   - a cloud id missing from the catalog stays usable but is listed as unpriced: the cost tripwire (any non-zero cost stands the backend down) is the backstop;
+#   - a local id has no catalog entry and needs none;
+#   - a model that hits a limit or an error before any tool use is cooled on its own (provider retry time, else 60 minutes for a cloud class, 5 for a local model) and the next one runs;
+#   - a missing or empty models.txt means NO model is usable (never an open pool).
+# Lines starting with # are comments. One id per line.
+
+# Every model line below is commented out on purpose: the ids are placeholders, and an all-commented file is an empty pool (no model usable, nothing runs).
+# PLACEHOLDER: replace with the best free model shown by `opencode models` today
+# opencode/example-model-one-free
+# PLACEHOLDER: replace with a free model from the opencode-go provider, if one is listed
+# opencode-go/example-model-two-free
+# PLACEHOLDER: replace with a free OpenRouter model, if you use one
+# openrouter/example-vendor/example-model-three:free
+# PLACEHOLDER: replace with a cloud-served Ollama model, if you use one (non-personal lanes only)
+# ollama/example-model-four:cloud
+# PLACEHOLDER: two local models pulled with `ollama pull`; pick ones that handle tool calls
+# ollama/example-local-one:7b
+# ollama/example-local-two:7b

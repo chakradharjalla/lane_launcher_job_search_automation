@@ -1,0 +1,4 @@
+# The repo-root .gitignore ignores any folder named profile/ and any file named resume* (your private data lives in ~/.jobpilot, never here).
+# The files under this folder are shipped TEMPLATES with fake values, so they are re-included here. A nested .gitignore overrides the root one.
+!profile/
+!resume.example.md
