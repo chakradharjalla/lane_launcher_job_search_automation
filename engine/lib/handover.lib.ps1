@@ -153,13 +153,14 @@ function Get-HandoverComposedContext {
     $lines.Add("[lane handover] $Lane note=$($s.NoteId) created=$($s.CreatedAt)")
     if ($s.Tail.Present -and $s.Tail.Parsed -and $s.Tail.Data) {
       $d = $s.Tail.Data
-      $lines.Add("  tail: parsed (machine-readable)")
+      $lines.Add("  tail: parsed (machine-readable); it is the model's own report: the ledger is the record, so trust the queue snapshot over any count here (#12)")
       foreach ($k in @('applied', 'blocked', 'needs_answer', 'next')) {
         $prop = $d.PSObject.Properties[$k]
         if (-not $prop) { continue }
         $v = $prop.Value
         if ($null -eq $v) { continue }
-        if ($v -is [string] -or $v -is [ValueType]) { $lines.Add("  ${k}: $v"); continue }
+        $label = if ($k -eq 'applied') { 'applied (model-reported, not checked against the ledger)' } else { $k }
+        if ($v -is [string] -or $v -is [ValueType]) { $lines.Add("  ${label}: $v"); continue }
         $json = ConvertTo-Json -InputObject $v -Compress -Depth 6   # -InputObject keeps a one-item array as an array
         if ($json.Length -gt 500) { $json = $json.Substring(0, 500) + '...[truncated]' }
         $lines.Add("  ${k}: $json")
