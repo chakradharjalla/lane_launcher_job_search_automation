@@ -197,6 +197,13 @@ class AihawkSubmitterTest(unittest.TestCase):
             code, receipt = ah.attempt(self.home, "j1", HASH, dry_run=dry, runner=runner, conn=self.conn)
             self.assertEqual((code, receipt["status"], len(runner.calls)), (1, "refused", 0), dry)
 
+    def test_a_company_hosted_greenhouse_link_is_filled_on_the_greenhouse_embed_form(self):
+        # The board's API links the company page; the form is Greenhouse's. A dry run must reach the embed form, not be refused.
+        job = ah.aihawk_job({"id": "greenhouse:coinbase:8144836", "company": "Coinbase", "title": "Staff Data Engineer",
+                             "location": "Remote - USA", "url": "https://www.coinbase.com/careers/positions/8144836?gh_jid=8144836"})
+        embed = "https://job-boards.greenhouse.io/embed/job_app?for=coinbase&token=8144836"
+        self.assertEqual((job["id"], job["url"], job["apply_url"]), (embed, embed, embed))
+
     def test_a_job_that_is_not_in_the_ledger_or_has_no_ledger_is_refused(self):
         runner = FakeRunner(outcome("submitted"))
         self.assertEqual(self.live(runner, job="nope")[0], 1)

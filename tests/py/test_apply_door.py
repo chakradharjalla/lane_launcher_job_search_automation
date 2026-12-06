@@ -81,6 +81,11 @@ class DoorTest(unittest.TestCase):
         self.job()
         self.assertEqual(self.ev(), "")
 
+    def test_a_company_hosted_greenhouse_job_passes_the_site_check_on_its_embed_form(self):
+        # 2026-12-05: the board links the company's own page; the form is Greenhouse's embed page, also an allowed ATS host.
+        self.job(id="greenhouse:coinbase:8144836", company="Coinbase", url="https://www.coinbase.com/careers/positions/8144836?gh_jid=8144836")
+        self.assertEqual(self.ev("greenhouse:coinbase:8144836"), "")
+
     def test_kill_switch_refuses_and_absent_is_unchanged(self):
         self.job()
         before = self.ev()

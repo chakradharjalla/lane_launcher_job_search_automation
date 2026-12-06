@@ -12,7 +12,8 @@ The command must run where `aihawk` can be imported: the python of the pinned en
 submitter.txt: the door gives a submitter one attempt, and uv sometimes failed to start on Windows before this file ran.
 
 Checks before AIHawk is called (any one refuses, nothing is sent): the apply kill switches, AIHAWK_DRY_RUN not set for a live call, the
-job is in the ledger, its URL is an allowed ATS https page (greenhouse_submitter.allowed_url), and (live) the ledger says the door started
+job is in the ledger, its URL is an allowed ATS https page (greenhouse_submitter.allowed_url; a Greenhouse posting linked from the company's
+own careers page becomes that board's Greenhouse embed form, which is where the form actually lives), and (live) the ledger says the door started
 this submit (greenhouse_submitter.ready_for_the_click) and the hash passed in is the one the ledger validated for this job. One call to
 AIHawk per attempt, never retried; a receipt is written every time the ids are usable. Exceptions are recorded by type only: their text
 can carry page or form content.
@@ -20,7 +21,9 @@ can carry page or form content.
 Env: JOBPILOT_HOME (default ~/.jobpilot), AIHAWK_HOME (default ~/.aihawk, where AIHawk keeps its settings, CV, answers and browser profile).
 Optional: AIHAWK_MODEL_BASE_URL, an http loopback address of an OpenAI-compatible server (for example Ollama, http://127.0.0.1:11434/v1). AIHawk
 then talks to that server instead of its paid gateway, and needs no key; set `model:` in AIHAWK_HOME/aihawk.yaml to a model that server has.
-Anything not on this machine is refused: the CV and answers go to the model. Unproven: how well a local model drives a form.
+The bridge checks only that the address is on this machine: a loopback server may itself forward the prompt off-machine (opencode_shim.py runs
+free OpenCode models in the cloud), and that server's own terms are the owner's to accept before a real CV is used. Unproven: how well a
+free model drives a form.
 Not proven: any live send. What the model puts in the form is AIHawk's own work, not the form the validator checked (see issue #22).
 """
 import argparse
@@ -46,8 +49,9 @@ Refused = gh.Refused
 
 
 def aihawk_job(row):
-    """The ledger row as the fields of AIHawk's Job. Its id is its address, as AIHawk's own store keys jobs. The ledger holds no posting text."""
-    url = row["url"] or ""
+    """The ledger row as the fields of AIHawk's Job. Its id is the address AIHawk opens, which for a Greenhouse posting linked from
+    the company's own site is the Greenhouse embed form (greenhouse_submitter.form_url). The ledger holds no posting text."""
+    url = gh.form_url(row["id"] if "id" in row.keys() else "", row["url"] or "")
     if not gh.allowed_url(url):   # the same ATS hosts as the shipped submitter; the door's gates.json narrows further, never widens
         raise Refused("the job's URL is not an allowed ATS https page")
     return {"id": url, "company": row["company"] or "", "title": row["title"] or "", "location": row["location"] or "",

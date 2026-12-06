@@ -186,6 +186,21 @@ class MultiAtsTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def test_form_url_maps_a_greenhouse_job_to_its_embed_form(self):
+        # 2026-12-05: a board's API links the company's own page (?gh_jid=); Coinbase's 403s on the job-boards path but the
+        # embed form for the same board answers 200 with a real <form id="application-form">. And the board's job page is the
+        # posting with an Apply control, not the form, so even an ATS-hosted job path maps to the form.
+        coinbase = "https://www.coinbase.com/careers/positions/8144836?gh_jid=8144836"
+        embed = "https://job-boards.greenhouse.io/embed/job_app?for=coinbase&token=8144836"
+        self.assertEqual(gh.form_url("greenhouse:coinbase:8144836", coinbase), embed)
+        ats = "https://job-boards.greenhouse.io/twilio/jobs/7782805"
+        self.assertEqual(gh.form_url("greenhouse:twilio:7782805", ats),
+                         "https://job-boards.greenhouse.io/embed/job_app?for=twilio&token=7782805")
+        self.assertEqual(gh.form_url("greenhouse:twilio:7782805", "https://job-boards.greenhouse.io/embed/job_app?for=twilio&token=7782805"),
+                         "https://job-boards.greenhouse.io/embed/job_app?for=twilio&token=7782805")   # already the form: unchanged
+        self.assertEqual(gh.form_url("lever:acme:abc", "https://jobs.lever.co/acme/abc"), "https://jobs.lever.co/acme/abc")
+        self.assertEqual(gh.form_url("j1", "https://careers.example.org/1"), "https://careers.example.org/1")  # not a Greenhouse id
+
     def test_allowed_url_covers_lever_and_ashby_and_refuses_lookalikes(self):
         self.assertTrue(gh.allowed_url("https://jobs.lever.co/acme/abc-123/apply"))
         self.assertTrue(gh.allowed_url("https://jobs.ashbyhq.com/Acme/abc/application"))

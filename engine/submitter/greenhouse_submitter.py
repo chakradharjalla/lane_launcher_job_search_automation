@@ -37,7 +37,7 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -115,6 +115,24 @@ def allowed_url(url):
     return os.environ.get("JOBPILOT_SUBMITTER_TEST_LOCAL") == "1" and cdp.is_loopback(host)
 
 
+GREENHOUSE_ID_RE = re.compile(r"greenhouse:([A-Za-z0-9._-]+):([A-Za-z0-9._-]+)")
+GREENHOUSE_FORM = "https://job-boards.greenhouse.io/embed/job_app?for={token}&token={jid}"
+
+
+def form_url(job_id, url):
+    """The page a Greenhouse application is actually filled on: the board's embed form, which is the form itself.
+
+    Two reasons, both measured on 2026-12-05. A board's API often links the company's own careers page (…?gh_jid=…), whose host
+    is not an allowed ATS host even though the form is Greenhouse's. And a job-boards.greenhouse.io/<board>/jobs/<id> page is
+    the posting, with an Apply control, not the form: a free model read it, found one submit button and reported the form ready
+    with nothing typed (the bridge refused it as nothing-entered). The embed page for the same board answers 200 with
+    `<form id="application-form">` and the real field names. Any posting that is not a Greenhouse id is returned unchanged."""
+    m = GREENHOUSE_ID_RE.fullmatch((job_id or "").strip())
+    if not m:
+        return url
+    return GREENHOUSE_FORM.format(token=quote(m.group(1)), jid=quote(m.group(2)))
+
+
 def load_packet(home, job_id):
     p = staging_dir(home, job_id) / "submit-packet.json"
     if not p.is_file():
@@ -136,7 +154,7 @@ def check_packet(packet, job_id, form_hash, conn=None):
         raise Refused("the packet's form hash does not match the one the door pinned")
     if not FORM_HASH_RE.fullmatch(str(form_hash or "")):
         raise Refused("the form hash is not in the allowed form")
-    url = packet.get("url")
+    url = form_url(job_id, packet.get("url"))   # a company-hosted Greenhouse link is filled on Greenhouse's embed form
     if not allowed_url(url):
         raise Refused("the packet's URL is not an allowed ATS https page")
     fields = packet.get("fields")
@@ -148,7 +166,7 @@ def check_packet(packet, job_id, form_hash, conn=None):
         row = conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
         if row is None:
             raise Refused("the job is not in the ledger")
-        if (row["url"] or "") != url:
+        if form_url(job_id, row["url"] or "") != url:
             raise Refused("the packet's URL is not the ledger's URL for this job")
         if not ready_for_the_click(conn, row):
             raise Refused(f"the job is {row['status']}, not ready to submit")
@@ -163,6 +181,7 @@ def check_packet(packet, job_id, form_hash, conn=None):
             raise Refused(f"the packet's {name} file does not exist")
         if not _inside(fp.resolve(), Path(home_dir()).resolve()):
             raise Refused(f"the packet's {name} file is outside the private home folder")
+    packet["url"] = url   # the page opened is the one the form lives on, even for a packet built before this mapping existed
     return packet
 
 

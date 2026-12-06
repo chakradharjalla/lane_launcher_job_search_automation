@@ -41,7 +41,9 @@ from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "tools"))
+sys.path.insert(0, str(HERE.parent / "submitter"))
 import ledger  # noqa: E402
+import greenhouse_submitter as gh  # noqa: E402
 import validator  # noqa: E402
 
 # ---------------------------------------------------------------- policy (the owner edits these)
@@ -244,7 +246,8 @@ def evaluate(home, gates, conn, job_id, form_hash=None, snapshot_fields=None, an
     for ex in gates.get("excludedSites", []):
         if _site_hit(ex["site"], job):
             return "site-excluded"
-    if enabled and not any(_allowed_host(s, job["url"]) for s in auto.get("sites", [])):  # never the `site` field: a lane wrote it
+    form = gh.form_url(job["id"], job["url"])   # a Greenhouse posting linked from a company page is filled on Greenhouse's embed form
+    if enabled and not any(_allowed_host(s, form) for s in auto.get("sites", [])):  # never the `site` field: a lane wrote it
         return "site-not-allowed"
     if any(ledger.norm_company(job["company"]) == ledger.norm_company(ex["company"]) for ex in gates.get("excludedCompanies", [])):
         return "company-excluded"

@@ -32,8 +32,10 @@ from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / "submitter"))
 import validator  # noqa: E402
 import ledger  # noqa: E402
+import greenhouse_submitter as gh  # noqa: E402
 
 BUILDER = "build-packet/1.0"
 JOB_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
@@ -101,6 +103,8 @@ def build(home, job_id, snapshot, url, company="", title="", resume="", expect_f
     home = Path(home)
     if not JOB_ID_RE.fullmatch(job_id or ""):
         raise Refused("the job id is not in the allowed form")
+    given = url
+    url = gh.form_url(job_id, url)   # a Greenhouse job is filled on its board's embed form, which is the form itself
     if not allowed_url(url):
         raise Refused("the URL is not an allowed ATS https page")
     fields = _fields_from(snapshot)
@@ -139,11 +143,11 @@ def build(home, job_id, snapshot, url, company="", title="", resume="", expect_f
         row = conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
         if row is None:
             raise Refused("the job is not in the ledger")
-        if not row["url"] or ledger.normalize_url(url) != row["url"]:
+        if not row["url"] or ledger.normalize_url(given) not in (ledger.normalize_url(row["url"]), gh.form_url(job_id, row["url"])):
             raise Refused("the URL is not the ledger's URL for this job")
         if row["status"] not in PRE_SUBMIT_STATUSES:
             raise Refused(f"the job is {row['status']}, not queued, filled or validated")
-        url = row["url"]  # the ledger's canonical form; the submitter compares it exactly
+        url = gh.form_url(job_id, row["url"])  # the ledger's posting, on the page the form actually lives on
 
     packet = {
         "builder": BUILDER,
