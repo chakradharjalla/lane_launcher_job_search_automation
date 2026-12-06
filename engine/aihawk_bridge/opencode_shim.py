@@ -302,13 +302,26 @@ def make_server(rotation, port=8799):
             self.end_headers()
             self.wfile.write(body)
 
+        def _local_only(self):
+            """A web page can POST to a loopback port (a text/plain body needs no preflight) and DNS rebinding sends a foreign Host. Neither
+            may spend the owner's model allowance: refuse any request with an Origin, or a Host that is not this loopback address."""
+            port = self.server.server_address[1]
+            if self.headers.get("Origin") is not None or self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
+                self._send(403, {"error": {"message": "this endpoint is for local programs only"}})
+                return False
+            return True
+
         def do_GET(self):
+            if not self._local_only():
+                return
             if self.path.split("?")[0].rstrip("/").endswith("/models"):
                 self._send(200, {"object": "list", "data": []})
             else:
                 self._send(404, {"error": {"message": "not found"}})
 
         def do_POST(self):
+            if not self._local_only():
+                return
             if not self.path.split("?")[0].rstrip("/").endswith("/chat/completions"):
                 return self._send(404, {"error": {"message": "not found"}})
             try:

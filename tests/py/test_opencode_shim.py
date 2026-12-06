@@ -217,6 +217,28 @@ class ClaudeRunnerTest(unittest.TestCase):
         self.assertEqual((sh.cooldown_kind("claude-limit"), sh.cooldown_kind("claude-auth"), sh.cooldown_kind("exit-1")), ("limit", "auth", "other"))
 
 
+class BrowserGuardTest(unittest.TestCase):
+    """The shim spends the owner's model allowance, so a web page must not be able to drive it: a browser always sends Origin on a
+    cross-site POST (a text/plain one needs no preflight), and DNS rebinding arrives with a foreign Host (security review, 2026-12-06)."""
+
+    def call(self, headers):
+        server = sh.make_server(sh.Rotation(["a"], FakeRun({"a": "ok"})), port=0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            req = urllib.request.Request(f"http://127.0.0.1:{server.server_address[1]}/v1/chat/completions", data=json.dumps({"messages": MESSAGES}).encode(), headers=headers)
+            try:
+                return urllib.request.urlopen(req, timeout=10).status
+            except urllib.error.HTTPError as e:
+                return e.code
+        finally:
+            server.shutdown()
+
+    def test_a_cross_site_post_and_a_foreign_host_are_refused_and_a_plain_client_is_served(self):
+        self.assertEqual(self.call({"Content-Type": "text/plain", "Origin": "https://evil.example"}), 403)
+        self.assertEqual(self.call({"Content-Type": "application/json", "Host": "evil.example"}), 403)
+        self.assertEqual(self.call({"Content-Type": "application/json"}), 200)
+
+
 class HttpTest(unittest.TestCase):
     def test_a_chat_completion_comes_back_in_the_openai_shape(self):
         run = FakeRun({"a": '{"tool": "finish_form", "arguments": {}}'})
