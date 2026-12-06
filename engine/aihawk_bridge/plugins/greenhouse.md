@@ -10,9 +10,10 @@ Questions a company adds have ids such as `#question_39108683002`: find each by 
 
 Lists (the `role="combobox"` fields) are React-select lists, not `<select>` elements, so browser_select_option fails on them. Typing only filters the options; the value is set when an OPTION is chosen. Per list, in this order, and stop at the first that works:
 1. browser_click the field, browser_type a short filter (a country: `United States`; a city: only the city name, `Nashville`; an answer: its first word), then browser_snapshot. The options are `#react-select-<field id>-option-0`, `-option-1`, and so on: browser_click the one whose text matches. Never click `#react-select-<field id>-listbox`: that is the box around the options and chooses nothing.
-2. With the field still focused after typing: browser_press_key `ArrowDown`, then `Enter`.
+2. With the field still focused after typing: browser_press_key `ArrowDown`, then `Enter`. When browser_read_text on the field's container says `1 result available for search term <what you typed>`, the filter already holds the one option: press `Enter` once. Do this when the options list is "present but unreadable" and no `#react-select-...-option-N` can be clicked. Never type the same word into the same list a second time: typing again only re-filters.
 3. The "Toggle flyout" button beside the field opens the whole list: click it, then click the option by its text.
 A chosen list shows its value in a separate element next to the input, and the input's own value stays empty, so an empty input does not mean the list is empty. Check the result with browser_read_text on the field's container (the `div` around the input) and look for the chosen text. A filter that was typed but not chosen is dropped when the focus leaves, so a snapshot after typing that shows the text in the input proves nothing.
+An id that starts with a digit (`#430`) is not a valid selector; write it as `[id='430']`, and its options as `[id='react-select-430-option-1']`.
 If a list still does not hold its value after those three, leave it, fill every other field first, come back to it once, and if it still fails call finish_form with status blocked and name that field. Do not spend more than three tries on one field.
 
 Gender, ethnicity, veteran and disability questions are lists too (`#gender`, `#hispanic_ethnicity`, `#veteran_status`).

@@ -306,6 +306,8 @@ class SitePluginTest(unittest.TestCase):
         self.assertIn("hosts: [greenhouse.io]", head)
         self.assertIn("#react-select-<field id>-option-0", text)
         self.assertIn("Never click `#react-select-<field id>-listbox`", text)
+        self.assertIn("1 result available for search term", text, "Reddit 2026-12-06: five retypes of Yes/No, never Enter")
+        self.assertIn("[id='430']", text, "a digit-first id is not a valid #selector")
         self.assertIn("button[type='submit']", text, "the bundled text this one replaces must survive in it")
 
 
