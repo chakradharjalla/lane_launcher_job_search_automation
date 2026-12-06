@@ -45,6 +45,9 @@ MODEL_URL_ENV = "AIHAWK_MODEL_BASE_URL"
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 DRY_RUN_ENV = "AIHAWK_DRY_RUN"
 MAX_SUMMARY = 2000
+# The same three routes serve a Claude Code user and an OpenCode user: the bridge is model-agnostic, only the shim needs the opencode CLI.
+NO_MODEL_ROUTE = ("no model route: set ORCAROUTER_API_KEY (or its key file), or point " + MODEL_URL_ENV +
+                  " at a loopback OpenAI-compatible server (a local model, or opencode_shim.py when the opencode CLI is installed)")
 Refused = gh.Refused
 
 
@@ -149,7 +152,7 @@ def run_aihawk(job, dry_run):
         if local:   # AIHawk builds its client lazily from a constant gateway URL; the pinned version keeps it in _client
             session._client = AsyncOpenAI(base_url=local, api_key="local", max_retries=1, timeout=600)
         elif session.needs_key():
-            return {"status": "refused", "reason": "no-gateway-key", "summary": "no ORCAROUTER_API_KEY in the environment and no key file"}
+            return {"status": "refused", "reason": "no-gateway-key", "summary": NO_MODEL_ROUTE}
         missing = missing_for_aihawk(workspace)
         if missing:
             return {"status": "refused", "reason": missing[0], "summary": missing[1]}

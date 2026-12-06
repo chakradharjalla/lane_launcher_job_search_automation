@@ -120,6 +120,10 @@ class AihawkSubmitterTest(unittest.TestCase):
             with self.assertRaises(ah.Refused, msg=bad):
                 ah.local_model_base({"AIHAWK_MODEL_BASE_URL": bad})
 
+    def test_the_no_key_refusal_names_every_model_route_for_claude_and_opencode_users(self):
+        for route in ("ORCAROUTER_API_KEY", ah.MODEL_URL_ENV, "opencode_shim.py"):
+            self.assertIn(route, ah.NO_MODEL_ROUTE)
+
     def test_aihawk_prerequisites_are_named_before_a_browser_is_opened(self):
         w = self.home / "aihawk-home"
         self.assertEqual(ah.missing_for_aihawk(w)[0], "no-resume")
