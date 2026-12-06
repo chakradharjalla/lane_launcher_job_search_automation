@@ -27,8 +27,8 @@ use a throwaway profile, not a real CV and real answers, with this.
 error said `retryAfterMs` 13,215,000, 3.7 h). A Claude call answered in about 5 s; the pool file then lists claude-* ids, one per line.
 
 Usage: python opencode_shim.py --pool-file <file of ids, one per line> [--port 8799] [--catalog <models.json>] [--call-timeout 300] [--backend opencode|claude] [--keep-tool-results N]
---keep-tool-results N sends only the last N long tool results (page readings) in full and stubs older ones (default 0: all, as before). Opt-in
-and unmeasured: a full dry run sent 6 M input tokens (issue #25); compare `fields_entered` with and without before relying on it.
+--keep-tool-results N sends only the last N long tool results (page readings) in full and stubs older ones (default 0: all, as before). Opt-in.
+Measured once (facts 8.28, Coinbase, N=3): total prompt -40% (24.4 M to 14.7 M characters), calls +41%, fill and finish unchanged. One form, one run each.
 --call-timeout is the seconds one model gets before the shim moves to the next. AIHawk's browser page was lost after model pauses of 130 s
 and more (facts 8.15), so a shorter wait may keep it open; not measured.
 Then: AIHAWK_MODEL_BASE_URL=http://127.0.0.1:8799/v1 (the model name AIHawk asks for is ignored).
