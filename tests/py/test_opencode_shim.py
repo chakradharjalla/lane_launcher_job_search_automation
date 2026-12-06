@@ -59,6 +59,31 @@ class FreeOnlyTest(unittest.TestCase):
         self.assertEqual(sh.free_pool(["opencode/big-pickle"], None)[0], [])
 
 
+class KeepResultsTest(unittest.TestCase):
+    """Issue #25: AIHawk resends its whole history each step (a dry run: 133 calls, 44 K to 347 K characters). keep_results is opt-in."""
+
+    def history(self):
+        msgs = [{"role": "user", "content": "Fill it in."}]
+        for i in range(4):
+            msgs += [{"role": "assistant", "content": None, "tool_calls": [{"id": f"c{i}", "type": "function", "function": {"name": "browser_snapshot", "arguments": "{}"}}]},
+                     {"role": "tool", "tool_call_id": f"c{i}", "content": f"PAGE{i} " + "x" * 3000}]
+        msgs += [{"role": "assistant", "content": None, "tool_calls": [{"id": "s", "type": "function", "function": {"name": "browser_click", "arguments": "{}"}}]},
+                 {"role": "tool", "tool_call_id": "s", "content": "clicked #a"}]
+        return msgs
+
+    def test_off_by_default_nothing_changes(self):
+        self.assertEqual(sh.render_prompt(self.history(), TOOLS, None), sh.render_prompt(self.history(), TOOLS, None, keep_results=0))
+        for i in range(4):
+            self.assertIn(f"PAGE{i} ", sh.render_prompt(self.history(), TOOLS, None))
+
+    def test_only_the_last_long_results_stay_in_full_and_short_ones_always_do(self):
+        text = sh.render_prompt(self.history(), TOOLS, None, keep_results=2)
+        self.assertEqual([f"PAGE{i} " in text for i in range(4)], [False, False, True, True])
+        self.assertIn("clicked #a", text)
+        self.assertEqual(text.count("older reading of 3006 characters left out"), 2)
+        self.assertLess(len(text), len(sh.render_prompt(self.history(), TOOLS, None)) - 5000)
+
+
 class TranslateTest(unittest.TestCase):
     def test_the_prompt_carries_history_tools_and_no_picture_bytes(self):
         p = sh.render_prompt(MESSAGES, TOOLS, None)
@@ -133,7 +158,7 @@ class CallTimeoutTest(unittest.TestCase):
             catalog.write_text(json.dumps({"opencode": {"models": {"x-free": {"cost": {"input": 0, "output": 0}}}}}), encoding="utf-8")
             fake = lambda model, prompt, timeout=300: seen.append(timeout) or ("ok", "")
             quiet = contextlib.redirect_stdout(io.StringIO())   # main prints its banner; argparse errors go to stderr
-            with mock.patch.object(sh, "opencode_run", fake), mock.patch.object(sh, "make_server", lambda rot, port: made.append(rot) or mock.MagicMock()), quiet, contextlib.redirect_stderr(io.StringIO()):
+            with mock.patch.object(sh, "opencode_run", fake), mock.patch.object(sh, "make_server", lambda rot, port, keep=0: made.append(rot) or mock.MagicMock()), quiet, contextlib.redirect_stderr(io.StringIO()):
                 code = sh.main(["--pool-file", str(pool), "--catalog", str(catalog), *extra])
         made[0].run("opencode/x-free", "p") if made else None
         return code, seen
@@ -232,6 +257,7 @@ class BrowserGuardTest(unittest.TestCase):
                 return e.code
         finally:
             server.shutdown()
+            server.server_close()
 
     def test_a_cross_site_post_and_a_foreign_host_are_refused_and_a_plain_client_is_served(self):
         self.assertEqual(self.call({"Content-Type": "text/plain", "Origin": "https://evil.example"}), 403)

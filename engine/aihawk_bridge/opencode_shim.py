@@ -26,7 +26,9 @@ use a throwaway profile, not a real CV and real answers, with this.
 --backend claude (2026-12-06): the same translation over `claude -p` with the owner's Claude plan, for when the free allowance is spent (OpenCode's
 error said `retryAfterMs` 13,215,000, 3.7 h). A Claude call answered in about 5 s; the pool file then lists claude-* ids, one per line.
 
-Usage: python opencode_shim.py --pool-file <file of ids, one per line> [--port 8799] [--catalog <models.json>] [--call-timeout 300]
+Usage: python opencode_shim.py --pool-file <file of ids, one per line> [--port 8799] [--catalog <models.json>] [--call-timeout 300] [--backend opencode|claude] [--keep-tool-results N]
+--keep-tool-results N sends only the last N long tool results (page readings) in full and stubs older ones (default 0: all, as before). Opt-in
+and unmeasured: a full dry run sent 6 M input tokens (issue #25); compare `fields_entered` with and without before relying on it.
 --call-timeout is the seconds one model gets before the shim moves to the next. AIHawk's browser page was lost after model pauses of 130 s
 and more (facts 8.15), so a shorter wait may keep it open; not measured.
 Then: AIHAWK_MODEL_BASE_URL=http://127.0.0.1:8799/v1 (the model name AIHawk asks for is ignored).
@@ -108,17 +110,23 @@ def _text(content):
     return "\n".join(parts)
 
 
-def render_prompt(messages, tools, schema):
+STUB_OVER = 2000   # a tool result longer than this (a page snapshot or reading) may be stubbed by keep_results
+
+
+def render_prompt(messages, tools, schema, keep_results=0):
     """One text prompt from an OpenAI request: the history, the tools the model may call, how to call one.
 
     A model that answers a form-filling turn in prose does nothing: AIHawk counts it as idle and stops the run. So the rule comes
     first and last in the prompt, with the first real tool named in the example, and a prior prose turn is marked as having
-    changed nothing."""
+    changed nothing. keep_results > 0 (opt-in, issue #25): only the last N long tool results go in full, older ones become a one-line
+    stub, because AIHawk resends its whole history each step (a Coinbase dry run: 133 calls, 44 K to 347 K characters each)."""
     out = ["You are the model behind an OpenAI-style chat API. Continue the conversation below as the assistant, with one reply."]
     if tools:
         out.append("This is a browser-driving session. Prose changes nothing: a turn that does not call a tool is wasted and the run "
                    "stops after three of them. Every reply of yours must be exactly one JSON tool call.")
-    for m in messages:
+    long = [i for i, m in enumerate(messages) if m.get("role") == "tool" and len(_text(m.get("content"))) > STUB_OVER]
+    stubbed = set(long[:-keep_results]) if keep_results > 0 else set()
+    for i, m in enumerate(messages):
         role, body = m.get("role"), _text(m.get("content"))
         if role == "assistant" and m.get("tool_calls"):
             calls = "; ".join(f'{c["function"]["name"]}({c["function"].get("arguments", "")})' for c in m["tool_calls"])
@@ -126,7 +134,8 @@ def render_prompt(messages, tools, schema):
         elif role == "assistant":
             out.append("[assistant wrote prose and called no tool; the page did not change]" + (f"\n{body}" if body else ""))
         elif role == "tool":
-            out.append(f'[tool result for {m.get("tool_call_id", "")}]\n{body}')
+            out.append(f'[tool result for {m.get("tool_call_id", "")}: older reading of {len(body)} characters left out; read the page again if you need it]' if i in stubbed
+                       else f'[tool result for {m.get("tool_call_id", "")}]\n{body}')
         else:
             out.append(f"[{role}]\n{body}")
     if tools:
@@ -287,7 +296,7 @@ def claude_run(model, prompt, timeout=300):
     return None, "claude-limit" if re.search(r"limit|quota|rate|overloaded|429", said) else "claude-auth" if re.search(r"auth|log ?in|sign.?in|credential|401", said) else f"exit-{returncode}"
 
 
-def make_server(rotation, port=8799):
+def make_server(rotation, port=8799, keep_results=0):
     lock = threading.Lock()   # one model call at a time: AIHawk's loop is sequential, and free limits are per allowance
 
     class Handler(BaseHTTPRequestHandler):
@@ -330,7 +339,7 @@ def make_server(rotation, port=8799):
                 return self._send(400, {"error": {"message": "the request is not JSON"}})
             tools = body.get("tools") or []
             schema = ((body.get("response_format") or {}).get("json_schema") or {}).get("schema")
-            prompt = render_prompt(body.get("messages") or [], tools, schema)
+            prompt = render_prompt(body.get("messages") or [], tools, schema, keep_results)
             # A prose turn with tools offered is a dead turn: AIHawk counts it as idle and the run stops after three. So ask
             # another model (never the same one twice in a row) up to TOOL_TRIES times or TOOL_DEADLINE seconds, then give up
             # with the last prose reply, which the run's own idle counter then reports honestly.
@@ -377,6 +386,7 @@ def main(argv=None):
     p.add_argument("--port", type=int, default=8799)
     p.add_argument("--catalog", default=str(Path.home() / ".cache" / "opencode" / "models.json"))
     p.add_argument("--call-timeout", type=int, default=300, help="seconds one model gets before the next is tried (default 300)")
+    p.add_argument("--keep-tool-results", type=int, default=0, help="send only the last N long tool results in full (0 = all, the default; issue #25)")
     p.add_argument("--backend", choices=("opencode", "claude"), default="opencode",
                    help="opencode: free models through `opencode run` (default). claude: the owner's Claude plan through `claude -p`; the pool file lists claude-* ids")
     a = p.parse_args(argv)
@@ -393,7 +403,7 @@ def main(argv=None):
     if not kept:
         print("no usable model left in the pool", file=sys.stderr)
         return 2
-    server = make_server(Rotation(kept, functools.partial(run, timeout=a.call_timeout), log=lambda line: print(time.strftime("%H:%M:%S"), line, file=sys.stderr, flush=True)), a.port)   # model, seconds, size: never the content
+    server = make_server(Rotation(kept, functools.partial(run, timeout=a.call_timeout), log=lambda line: print(time.strftime("%H:%M:%S"), line, file=sys.stderr, flush=True)), a.port, a.keep_tool_results)   # model, seconds, size: never the content
     print(f"listening on http://127.0.0.1:{server.server_address[1]}/v1 with {len(kept)} {'Claude' if a.backend == 'claude' else 'free'} models: {', '.join(kept)}", flush=True)
     try:
         server.serve_forever()
