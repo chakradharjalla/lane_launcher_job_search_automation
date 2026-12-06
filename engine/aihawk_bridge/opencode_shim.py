@@ -10,6 +10,12 @@ Rotation (the launcher's idea, kept small): the pool is tried from the model tha
 cooldown of its kind (a free limit 30 min, an auth or unknown-model error 6 h, anything else 1 h; in memory, so a restart forgets them)
 and the next one is tried. Every model failing is HTTP 503 with each reason.
 
+A prose turn is a dead turn. AIHawk offers browser tools on every step and counts three replies in a row that call none as `stuck` (seen
+2026-12-05: nemotron wrote a form summary, three times, and the dry run ended with no field touched). So when tools are offered, a reply
+with no tool call is not accepted: the model rests 2 minutes, another is asked with a reminder and one concrete call example, up to three
+models or 420 s; if all write prose, the last one is returned so the run reports it honestly. Set SHIM_DEBUG_DIR to a folder to keep each
+raw reply (local only; the replies carry the CV and answers, so keep it inside the private folder and delete it after).
+
 Free only: an id is kept only if it is `opencode/<name>-free`, `opencode-go/<name>-free` or `opencode/big-pickle`, and OpenCode's price
 catalog does not price it above zero. Nothing else is ever run.
 
@@ -23,11 +29,13 @@ and more (facts 8.15), so a shorter wait may keep it open; not measured.
 Then: AIHAWK_MODEL_BASE_URL=http://127.0.0.1:8799/v1 (the model name AIHawk asks for is ignored).
 """
 import argparse
+import contextlib
 import functools
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -38,6 +46,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 COOLDOWN = {"limit": 1800, "auth": 21600, "other": 3600}
+TOOL_TRIES = 3          # a prose turn with tools offered is a dead turn, so a request may ask up to this many models for a tool call
+TOOL_DEADLINE = 420.0   # seconds one request may spend looking for a model that calls a tool
+PROSE_REST = 120        # seconds a model that wrote prose sits out, so the next request asks another
 FREE_NAME = re.compile(r"opencode(-go)?/[a-z0-9][a-z0-9.\-]*-free|opencode/big-pickle")
 # Replaces the owner's global OpenCode config for this run: no MCP server, no tool a model could use, no paid provider.
 LOCKED_CONFIG = {"mcp": {}, "mcpServers": {}, "tools": {"execute": "deny"},
@@ -94,22 +105,35 @@ def _text(content):
 
 
 def render_prompt(messages, tools, schema):
-    """One text prompt from an OpenAI request: the history, the tools the model may call, how to call one."""
+    """One text prompt from an OpenAI request: the history, the tools the model may call, how to call one.
+
+    A model that answers a form-filling turn in prose does nothing: AIHawk counts it as idle and stops the run. So the rule comes
+    first and last in the prompt, with the first real tool named in the example, and a prior prose turn is marked as having
+    changed nothing."""
     out = ["You are the model behind an OpenAI-style chat API. Continue the conversation below as the assistant, with one reply."]
+    if tools:
+        out.append("This is a browser-driving session. Prose changes nothing: a turn that does not call a tool is wasted and the run "
+                   "stops after three of them. Every reply of yours must be exactly one JSON tool call.")
     for m in messages:
         role, body = m.get("role"), _text(m.get("content"))
         if role == "assistant" and m.get("tool_calls"):
             calls = "; ".join(f'{c["function"]["name"]}({c["function"].get("arguments", "")})' for c in m["tool_calls"])
             out.append(f"[assistant called: {calls}]" + (f"\n{body}" if body else ""))
+        elif role == "assistant":
+            out.append("[assistant wrote prose and called no tool; the page did not change]" + (f"\n{body}" if body else ""))
         elif role == "tool":
             out.append(f'[tool result for {m.get("tool_call_id", "")}]\n{body}')
         else:
             out.append(f"[{role}]\n{body}")
     if tools:
         listing = [{"name": t["function"]["name"], "description": t["function"].get("description", ""), "parameters": t["function"].get("parameters", {})} for t in tools]
+        first = next((t for t in listing if t["name"] != "finish_form"), listing[0])
         out.append("TOOLS you may call:\n" + json.dumps(listing, separators=(",", ":")))
         out.append('To call a tool, reply with ONLY one JSON object, {"tool": "<name>", "arguments": {...}}, and nothing else. One tool per reply. '
-                   "If no tool is needed, reply in plain text.")
+                   "An empty argument object is written {}. Example, to start: "
+                   f'{{"tool": "{first["name"]}", "arguments": {{}}}}. '
+                   "Call finish_form with status ready ONLY after the tools have actually typed every required value: describing the "
+                   "values in a summary is not filling the form, and a ready report with nothing typed is refused. Never reply in prose.")
     if schema:
         out.append("Reply with ONLY a JSON document that matches this JSON schema: " + json.dumps(schema, separators=(",", ":")))
     return "\n\n".join(out)
@@ -173,23 +197,46 @@ class Rotation:
         raise NoModel("; ".join(why) or "the pool is empty")
 
 
+def _kill_tree(proc):
+    """End a timed-out `opencode` and everything it started. On Windows the command is a launcher whose node child keeps running
+    (and keeps the pipes open) after the launcher is killed, so a plain proc.kill() can hang the shim forever."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, check=False)
+    else:
+        with contextlib.suppress(Exception):
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    with contextlib.suppress(Exception):
+        proc.wait(timeout=10)
+
+
 def opencode_run(model, prompt, timeout=300):
-    """One `opencode run` in the terminal, locked down as in the launcher. Returns (text, error type)."""
+    """One `opencode run` in the terminal, locked down as in the launcher. Returns (text, error type).
+
+    Output goes to files, never pipes: on Windows a timed-out launcher leaves its node child holding the pipe, and reading that
+    pipe to the end never returns. That hung a whole dry run once (the browser opened and nothing was typed after it)."""
     exe = shutil.which("opencode")
     if not exe:
         return None, "opencode-missing"
-    with tempfile.TemporaryDirectory(prefix="aihawk-shim-") as d:
-        attached = Path(d) / "prompt.txt"   # a page reading is far past the command line limit: the prompt travels as a file
+    d = Path(tempfile.mkdtemp(prefix="aihawk-shim-"))
+    try:
+        attached = d / "prompt.txt"   # a page reading is far past the command line limit: the prompt travels as a file
         attached.write_text(prompt, encoding="utf-8")
+        out_path, err_path = d / "out.jsonl", d / "err.txt"
         env = dict(os.environ, OPENCODE_CONFIG_CONTENT=json.dumps(LOCKED_CONFIG), OPENCODE_DISABLE_CLAUDE_CODE="1")
         argv = [exe, "run", "--format", "json", "--model", model, "--title", "aihawk-shim", "--standalone", "--auto", "--file", str(attached),
                 "Follow the attached file: reply exactly as it says, nothing else."]
-        try:
-            r = subprocess.run(argv, env=env, cwd=d, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, stdin=subprocess.DEVNULL)
-        except subprocess.TimeoutExpired:
-            return None, "timeout"
+        with out_path.open("w", encoding="utf-8") as out, err_path.open("w", encoding="utf-8") as errf:
+            proc = subprocess.Popen(argv, env=env, cwd=d, stdout=out, stderr=errf, stdin=subprocess.DEVNULL)
+            try:
+                returncode = proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                _kill_tree(proc)
+                return None, "timeout"
+        stdout = out_path.read_text(encoding="utf-8", errors="replace")
+    finally:
+        shutil.rmtree(d, ignore_errors=True)   # a killed child can still hold a file; a temp folder must never lose a reply
     text, err = "", ""
-    for line in r.stdout.splitlines():
+    for line in stdout.splitlines():
         try:
             e = json.loads(line)
         except ValueError:
@@ -198,7 +245,7 @@ def opencode_run(model, prompt, timeout=300):
             text += str((e.get("part") or {}).get("text", ""))
         elif e.get("type") == "error":
             err = str((e.get("error") or {}).get("type") or (e.get("error") or {}).get("name") or "error")
-    return (None, err) if err else (None, f"exit-{r.returncode}") if r.returncode else (text, "")
+    return (None, err) if err else (None, f"exit-{returncode}") if returncode else (text, "")
 
 
 def make_server(rotation, port=8799):
@@ -231,12 +278,36 @@ def make_server(rotation, port=8799):
                 return self._send(400, {"error": {"message": "the request is not JSON"}})
             tools = body.get("tools") or []
             schema = ((body.get("response_format") or {}).get("json_schema") or {}).get("schema")
-            try:
-                with lock:
-                    text, model = rotation.answer(render_prompt(body.get("messages") or [], tools, schema))
-            except NoModel as e:
-                return self._send(503, {"error": {"message": str(e)[:500], "type": "no_model"}})
-            content, calls = parse_reply(text, tools)
+            prompt = render_prompt(body.get("messages") or [], tools, schema)
+            # A prose turn with tools offered is a dead turn: AIHawk counts it as idle and the run stops after three. So ask
+            # another model (never the same one twice in a row) up to TOOL_TRIES times or TOOL_DEADLINE seconds, then give up
+            # with the last prose reply, which the run's own idle counter then reports honestly.
+            began, last = time.monotonic(), None
+            tries = TOOL_TRIES if tools else 1
+            for attempt in range(tries):
+                try:
+                    with lock:
+                        text, model = rotation.answer(prompt)
+                except NoModel as e:
+                    if last is not None:    # every model wrote prose: hand the last one back rather than a hard error
+                        break
+                    return self._send(503, {"error": {"message": str(e)[:500], "type": "no_model"}})
+                if dbg := os.environ.get("SHIM_DEBUG_DIR"):   # opt-in, local only: a stuck run's replies, to see the shape a model chose
+                    folder = Path(dbg)
+                    folder.mkdir(parents=True, exist_ok=True)
+                    (folder / f"reply-{time.time_ns()}-{model.replace('/', '_')}.txt").write_text(text or "", encoding="utf-8")
+                content, calls = parse_reply(text, tools)
+                if calls or not tools:
+                    break
+                last = (text, model)
+                rotation.until[model] = rotation.now() + PROSE_REST        # let another model try next, not the prose writer again
+                prompt += ("\n\n[your last reply was prose and called no tool; nothing on the page changed. Reply with exactly one "
+                           'JSON tool call now, for example {"tool": "' + tools[0]["function"]["name"] + '", "arguments": {}}]')
+                if time.monotonic() - began > TOOL_DEADLINE:
+                    break
+            if last is not None and not calls:      # every try wrote prose: hand the last one back, so the run reports it and stops
+                text, model = last
+                content = text
             if schema and not calls:
                 content = next((json.dumps(o) for o in _json_objects(text)), text)
             message = {"role": "assistant", "content": content}

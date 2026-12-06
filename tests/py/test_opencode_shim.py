@@ -10,6 +10,7 @@ import json
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -146,6 +147,43 @@ class CallTimeoutTest(unittest.TestCase):
             self.run_main("--call-timeout", "5")
 
 
+@unittest.skipUnless(sys.platform == "win32", "the hang this guards against is Windows-only (a launcher's node child holds the pipe)")
+class RunnerTest(unittest.TestCase):
+    """opencode_run captures `opencode` through files, not pipes, and a timed-out run is ended with its children: a pipe held by
+    a grandchild is why one whole dry run opened the browser and never typed again (2026-12-05)."""
+
+    def fake_opencode(self, d, body):
+        path = Path(d) / "opencode.cmd"
+        path.write_text("@echo off\r\n" + body + "\r\n", encoding="utf-8")
+        return str(path)
+
+    def test_output_is_read_from_a_redirected_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            exe = self.fake_opencode(d, 'echo {"type":"text","part":{"text":"hello"}}')
+            with mock.patch.object(sh.shutil, "which", lambda name: exe):
+                self.assertEqual(sh.opencode_run("opencode/x-free", "p", timeout=30), ("hello", ""))
+
+    def test_a_temp_folder_cleanup_that_fails_does_not_lose_the_reply(self):
+        # 2026-12-05: a killed child still held a file in the temp folder, the cleanup raised, and the whole HTTP request died
+        # after the model had answered. Cleanup is best-effort now; the reply comes back either way.
+        with tempfile.TemporaryDirectory() as d:
+            exe = self.fake_opencode(d, 'echo {"type":"text","part":{"text":"kept"}}')
+            calls = []
+            real = sh.shutil.rmtree
+            with mock.patch.object(sh.shutil, "which", lambda name: exe), \
+                 mock.patch.object(sh.shutil, "rmtree", lambda p, **kw: calls.append(kw) or real(p, ignore_errors=True)):
+                self.assertEqual(sh.opencode_run("opencode/x-free", "p", timeout=30), ("kept", ""))
+            self.assertEqual(calls and calls[0].get("ignore_errors"), True, "cleanup must never be allowed to fail the call")
+
+    def test_a_timing_out_run_returns_promptly_and_leaves_no_child(self):
+        with tempfile.TemporaryDirectory() as d:
+            exe = self.fake_opencode(d, "ping -n 30 127.0.0.1 >nul")
+            began = time.monotonic()
+            with mock.patch.object(sh.shutil, "which", lambda name: exe):
+                self.assertEqual(sh.opencode_run("opencode/x-free", "p", timeout=0.5), (None, "timeout"))
+            self.assertLess(time.monotonic() - began, 15, "a killed launcher's child must not hold the shim open")
+
+
 class HttpTest(unittest.TestCase):
     def test_a_chat_completion_comes_back_in_the_openai_shape(self):
         run = FakeRun({"a": '{"tool": "finish_form", "arguments": {}}'})
@@ -172,6 +210,38 @@ class HttpTest(unittest.TestCase):
         try:
             self.assertEqual(server.server_address[0], "127.0.0.1")
         finally:
+            server.server_close()
+
+    def _ask(self, server, tools=TOOLS):
+        base = f"http://127.0.0.1:{server.server_address[1]}/v1"
+        req = urllib.request.Request(base + "/chat/completions", data=json.dumps({"model": "ignored", "messages": MESSAGES, "tools": tools}).encode(), headers={"Content-Type": "application/json"})
+        return json.load(urllib.request.urlopen(req, timeout=30))
+
+    def test_a_prose_reply_is_handed_to_another_model_that_calls_a_tool(self):
+        # 2026-12-05: nemotron wrote a form summary instead of calling a tool, three times, and the dry run stopped as stuck.
+        poetry = "Here is a summary of the fields I would fill. The submit control is button[type='submit']."
+        run = FakeRun({"a": poetry, "b": '{"tool": "browser_click", "arguments": {"ref": "e9"}}'})
+        server = sh.make_server(sh.Rotation(["a", "b"], run), port=0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            msg = self._ask(server)["choices"][0]["message"]
+            self.assertEqual((msg["content"], msg["tool_calls"][0]["function"]["name"]), (None, "browser_click"))
+            self.assertEqual(run.calls, ["a", "b"])
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_every_model_writing_prose_still_answers_with_prose_not_an_error(self):
+        poetry = "I would fill first name, last name and email."
+        run = FakeRun({"a": poetry, "b": poetry})
+        server = sh.make_server(sh.Rotation(["a", "b"], run), port=0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            got = self._ask(server)["choices"][0]
+            self.assertEqual((got["finish_reason"], got["message"]["content"]), ("stop", poetry))   # the run's idle counter reports it
+            self.assertEqual(set(run.calls), {"a", "b"})                                            # each asked once, not a model twice in a row
+        finally:
+            server.shutdown()
             server.server_close()
 
 
