@@ -287,6 +287,13 @@ function Invoke-LauncherLedger([string]$HomeDir, [string]$EngineDir, [string[]]$
   ($out -join "`n")
 }
 
+# #12: what a lane can change on its job row (never the claim). '' when the row cannot be read, so an unreadable ledger never turns a run into no-progress.
+function Get-LaneJobSignature([scriptblock]$Ledger, [string]$JobId) {
+  try { $j = Invoke-QueueLedger $Ledger @('get-job', $JobId) } catch { return '' }
+  if ($null -eq $j) { return '' }
+  (@('status', 'score', 'hold', 'form_hash', 'verifier_hash', 'evaluation', 'stage', 'not_before') | ForEach-Object { $p = $j.PSObject.Properties[$_]; if ($p) { "$($p.Value)" } else { '' } }) -join '|'
+}
+
 # The world a lane works from, as the parts Get-WorkFingerprint hashes (same parts as engine/tick.ps1, so both agree). $null when the ledger cannot be read.
 function Get-LaunchWorldParts([scriptblock]$Ledger, [string]$HomeDir) {
   try {
@@ -394,6 +401,7 @@ function Invoke-LaneLaunch {
   $catalogFile = Get-LaunchDep $Deps 'CatalogFile' (Join-Path ([Environment]::GetFolderPath('UserProfile')) '.cache/opencode/models.json')
 
   $ctx = @{ Blocked = $null; V = [Collections.Generic.List[object]]::new(); BriefId = '-'; Sha = '-'; Prompt = ''; Backend = ''; Extra = ''; Info = [Collections.Generic.List[string]]::new() }
+  $jobBefore = ''      # #12: the pulled job's row signature before the session; '' when unreadable (then no verdict is drawn)
   $claimedJobId = ''   # F16: set once the pulled job is claimed under this run id; the finally block releases it after ANY outcome
   function Guard([string]$Name, [bool]$Pass, [string]$Status = '', [string]$Cause = '', [string]$Detail = '', [int]$Exit = 0) {
     $ctx.V.Add([pscustomobject]@{ Guard = $Name; Pass = $Pass; Status = $Status; Cause = $Cause; Detail = $Detail })
@@ -498,6 +506,9 @@ function Invoke-LaneLaunch {
     try { $handoverCtx = Get-HandoverComposedContext -Lane $Lane -FetchNotes ({ param([string]$l) Get-HandoverNotesFromFiles $l $HomeDir }.GetNewClosure()); $handoverNote = Get-HandoverContextNote $handoverCtx }
     catch { $handoverCtx = $null; $handoverNote = "`n--- HANDOVER CONTEXT (launcher) ---`nComposition failed: $(ConvertTo-SafeQuote $_.Exception.Message 120). Use the brief and the queue; do not guess prior state.`n--- END HANDOVER CONTEXT ---`n" }
 
+    # 14b dead-run claims (#14): the lane lock is ours, so an earlier run of this lane that still holds a claim was killed; free it before the pull skips its job for 7 hours.
+    if (-not $DryRun) { try { $null = Invoke-QueueLedger $ledger @('release-lane', '--lane', $Lane, '--except-run', $runId) } catch { $ctx.Info.Add("dead-run claims : not released ($(ConvertTo-SafeQuote $_.Exception.Message 120))") } }
+
     # 15 pull: one eligible item, never invented work. An empty queue is ran-idle and NO model session.
     $pull = $null; $pullNote = ''
     if ($script:LaunchPullStatuses.ContainsKey($Lane)) {
@@ -505,7 +516,7 @@ function Invoke-LaneLaunch {
         $gates = try { Read-LaneGates $gatesFile } catch { $null }
         $pull = Invoke-LanePull -Ledger $ledger -Lane $Lane -RunId $runId -Gates $gates -EligibleStatus $script:LaunchPullStatuses[$Lane]
         $pullNote = Format-PullNote $pull
-        Guard 'pull' $pull.StartModel 'ran-idle' $(if (@($pull.Skipped).Count) { 'idle-all-skipped' } else { 'empty-pull-queue' }) $(if ($pull.StartModel) { "selected $($pull.Selected.Id)" } else { "$(@($pull.Skipped).Count) skipped" })
+        Guard 'pull' $pull.StartModel 'ran-idle' $(if (@($pull.Skipped).Count) { 'idle-all-skipped' } else { 'empty-pull-queue' }) $(if ($pull.StartModel) { "selected $($pull.Selected.Id)" } else { "$(@($pull.Skipped).Count) skipped$(if (@($pull.Skipped).Count) { " (first: $(ConvertTo-SafeQuote ([string]@($pull.Skipped)[0].reason) 140))" })" })
       } catch { Guard 'pull' $false 'failed' 'pull-error' (ConvertTo-SafeQuote $_.Exception.Message 160) 1 }
     } else { Guard 'pull' $true '' '' 'this lane does not pull items' }
     if ($ctx.Blocked -and $ctx.Blocked.Guard -eq 'pull' -and -not $DryRun) {
@@ -549,7 +560,7 @@ function Invoke-LaneLaunch {
     if ($pull -and $pull.Selected) {
       $cl = Invoke-PullClaim -JobId $pull.Selected.Id -Lane $Lane -RunId $runId -Ledger $ledger
       Guard 'claim' $cl.Claimed 'ran-idle' 'claim-refused' $cl.Error
-      if ($cl.Claimed) { $claimedJobId = [string]$pull.Selected.Id }
+      if ($cl.Claimed) { $claimedJobId = [string]$pull.Selected.Id; $jobBefore = Get-LaneJobSignature $ledger $claimedJobId }
       if (Stopped) { return (Finish) }
     }
 
@@ -587,6 +598,8 @@ function Invoke-LaneLaunch {
     $secs = $sw.Elapsed.TotalSeconds
     $fbExtra = if ($fb) { " fallback-from=$($fb.From)" } else { '' }
     $fbCause = if ($fb -and $r.Cause -eq 'ok') { "fallback-from-$($fb.From)" } else { [string]$r.Cause }
+    # #12: exit 0 is not proof of work. A lane that pulled a job and left its ledger row untouched did nothing, whatever its handover tail says (small local models describe tool calls as text).
+    if ($r.Exit -eq 0 -and ($fbCause -eq 'ok' -or $fbCause -like 'fallback-from-*') -and $jobBefore -and $jobBefore -eq (Get-LaneJobSignature $ledger $claimedJobId)) { $fbCause = 'no-progress' }
 
     if ($r.CannotStart) {   # the adapter or binary could not start: a logged skip, not a run; put the tick state back as it was
       if ($prev.Exists) { Write-TickState $stateDir $Lane $prev.Fingerprint $prev.Outcome $prev.BackoffLevel } else { Remove-Item -LiteralPath (Get-TickStatePath $stateDir $Lane) -Force -ErrorAction SilentlyContinue }

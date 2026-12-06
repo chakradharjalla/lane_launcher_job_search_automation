@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import field_mapper  # noqa: E402
 import validator  # noqa: E402
 
-ANSWERS = {"contact": {"first": "Jane", "last": "Doe", "email": "jane@example.com", "phone": "555-0100", "city": "Springfield"},
+ANSWERS = {"contact": {"first": "Jane", "last": "Doe", "email": "jane@example.com", "phone": "555-0100", "city": "Springfield", "state": "IL"},
            "links": {"linkedin": "https://linkedin.example/in/jane", "github": None},
            "availability": {"start_date": "2 weeks after offer"}}
 
@@ -28,6 +28,15 @@ class FieldMapperTest(unittest.TestCase):
             m = self.mapped(label)
             self.assertEqual((m["value"], m["source"]), (want, "answers"), label)
             self.assertTrue(m["answer_key"])
+
+    def test_city_state_label_composes_both_parts(self):
+        r = field_mapper.map_fields([fld("Location (city, state)")], ANSWERS)
+        m = r["mapped"][0]
+        self.assertEqual(m["value"], "Springfield, IL")
+        self.assertIsNone(m["answer_key"])  # composed value: no single answers key; validator traces it via explicit_values
+        gates = {"gatedQuestions": []}
+        self.assertEqual(validator.validate(r["mapped"], ANSWERS, gates)["overall"], "PASS")
+        self.assertEqual(self.mapped("City")["value"], "Springfield")  # plain city label unchanged
 
     def test_null_answer_stays_unmapped(self):
         r = field_mapper.map_fields([fld("GitHub URL")], ANSWERS)

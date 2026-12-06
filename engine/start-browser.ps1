@@ -70,7 +70,7 @@ function Get-BrowserProbes([hashtable]$Override = @{}) {
     }
     PortOpen           = { param($n) (Test-LoopbackConnect $n '127.0.0.1' 'InterNetwork') -or (Test-LoopbackConnect $n '::1' 'InterNetworkV6') }
     ChromeCommandLines = {
-      if ($IsWindows) { @(Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" -ErrorAction SilentlyContinue | ForEach-Object { $_.CommandLine } | Where-Object { $_ }) }
+      if ($IsWindows) { @(Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe'" -ErrorAction SilentlyContinue | ForEach-Object { $_.CommandLine } | Where-Object { $_ }) }
       else { @(& ps -A -o command= 2>$null | Where-Object { $_ -match 'remote-debugging-port' }) }
     }
     # addresses the port listens on, or $null when this system has no tool to ask
@@ -103,14 +103,25 @@ function Find-ChromePath([hashtable]$pr) {
         $base = & $pr.Env $var
         if ($base) { $c = $base.TrimEnd('\') + '\Google\Chrome\Application\chrome.exe'; if (& $pr.FileExists $c) { return $c } }
       }
+      # Edge fallback: many Windows machines ship Edge without Chrome. Same Chromium engine, same flags,
+      # same loopback debug port; the dedicated profile folder is ours either way (see DefaultProfileDirs).
+      foreach ($k in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe') {
+        $v = & $pr.RegistryValue $k
+        if ($v -and (& $pr.FileExists $v)) { return $v }
+      }
+      foreach ($var in 'ProgramFiles', 'ProgramFiles(x86)') {
+        $base = & $pr.Env $var
+        if ($base) { $c = $base.TrimEnd('\') + '\Microsoft\Edge\Application\msedge.exe'; if (& $pr.FileExists $c) { return $c } }
+      }
     }
     'macos' {
-      $app = 'Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
       $h = & $pr.Env 'HOME'
-      foreach ($c in @("/$app") + $(if ($h) { @("$h/$app") } else { @() })) { if (& $pr.FileExists $c) { return $c } }
+      foreach ($app in 'Applications/Google Chrome.app/Contents/MacOS/Google Chrome', 'Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge') {
+        foreach ($c in @("/$app") + $(if ($h) { @("$h/$app") } else { @() })) { if (& $pr.FileExists $c) { return $c } }
+      }
     }
     default {
-      foreach ($n in 'google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser') { $c = & $pr.Command $n; if ($c) { return $c } }
+      foreach ($n in 'google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge', 'microsoft-edge-stable') { $c = & $pr.Command $n; if ($c) { return $c } }
     }
   }
   $null
@@ -130,7 +141,7 @@ function Get-BrowserPlan([string]$HomeDir = '', [int]$Port = 9222, [string]$Chro
   $profile = Join-Path (Resolve-JobPilotHome $HomeDir) 'chrome-profile'
   $exe = if ($ChromePath) { $ChromePath } else { Find-ChromePath $pr }
   $problem = $null
-  if (-not $exe) { $problem = "Google Chrome was not found on this computer. Install it with: $(Get-ChromeInstallHint $os)" }
+  if (-not $exe) { $problem = "Google Chrome was not found on this computer (Microsoft Edge is also accepted). Install Chrome with: $(Get-ChromeInstallHint $os) - or pass -ChromePath <path to chrome.exe, msedge.exe or chromium>" }
   else {
     foreach ($d in @(& $pr.DefaultProfileDirs)) {
       if ($d -and (Test-PathInside $profile $d)) { $problem = "Refusing to start: $profile is (or sits inside) a folder your normal Chrome profile uses ($d). Pick another home with -Home."; break }

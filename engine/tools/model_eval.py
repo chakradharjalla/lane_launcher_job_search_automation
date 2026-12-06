@@ -179,17 +179,25 @@ def score_tailor(task, source, reply):
             "parse_ok": True, "notes": notes[:5]}
 
 
-def evaluate_model(model, data, transport=None, timeout=600):
-    """Run fill + tailor on every fixture form. transport(model, prompt, timeout) -> text."""
+def evaluate_model(model, data, transport=None, timeout=600, forms=None, keep_raw=False):
+    """Run fill + tailor on the chosen fixture forms (all of them by default).
+    transport(model, prompt, timeout) -> text. keep_raw stores each raw reply (truncated) for diagnosis."""
     transport = transport or ollama_transport
     source = data["source"]
+    chosen = [f for f in data["forms"] if not forms or f["name"] in forms]
     results = {"model": model, "forms": [], "tailor": [], "error": ""}
     try:
-        for form in data["forms"]:
-            reply = extract_json(transport(model, fill_prompt(form, source), timeout))
-            results["forms"].append(score_fill(form, source, reply or {}))
-            claim_reply = extract_json(transport(model, tailor_prompt(form["tailor"], source), timeout))
-            results["tailor"].append(score_tailor(form["tailor"], source, claim_reply or {}))
+        for form in chosen:
+            raw_fill = transport(model, fill_prompt(form, source), timeout)
+            scored = score_fill(form, source, extract_json(raw_fill) or {})
+            if keep_raw:
+                scored["raw"] = str(raw_fill)[:3000]
+            results["forms"].append(scored)
+            raw_tailor = transport(model, tailor_prompt(form["tailor"], source), timeout)
+            scored_t = score_tailor(form["tailor"], source, extract_json(raw_tailor) or {})
+            if keep_raw:
+                scored_t["raw"] = str(raw_tailor)[:3000]
+            results["tailor"].append(scored_t)
     except Exception as e:  # noqa: BLE001 - a dead model server is a result, not a crash
         results["error"] = f"{type(e).__name__}: {e}"
     invented = sum(f["invented"] for f in results["forms"])
@@ -207,9 +215,17 @@ def main(argv=None):
     p.add_argument("--forms", default=str(DEFAULT_FORMS))
     p.add_argument("--out", default=str(ROOT / "docs" / "model-eval-results.json"))
     p.add_argument("--timeout", type=int, default=600)
+    p.add_argument("--form", action="append", default=None, metavar="NAME",
+                   help="run only this fixture form (repeatable). A filtered run is a diagnostic: it writes model-eval-diag-<model>.json, never replacing the full run")
+    p.add_argument("--keep-raw", action="store_true", help="store each raw model reply (truncated) in the result, for diagnosis")
     args = p.parse_args(argv)
     data = json.loads(Path(args.forms).read_text(encoding="utf-8"))
-    result = evaluate_model(args.model, data, timeout=args.timeout)
+    result = evaluate_model(args.model, data, timeout=args.timeout, forms=args.form, keep_raw=args.keep_raw)
+    if args.form:
+        diag = Path(args.out).with_name(f"model-eval-diag-{args.model.replace(':', '-')}.json")
+        diag.write_text(json.dumps({"diagnostic": result}, indent=2) + "\n", encoding="utf-8", newline="\n")
+        print(json.dumps(result))
+        return 0 if not result["error"] else 3
     out = Path(args.out)
     existing = []
     if out.is_file():

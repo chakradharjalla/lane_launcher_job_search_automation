@@ -1,0 +1,39 @@
+{
+  "diagnostic": {
+    "model": "qwen2.5:14b",
+    "forms": [
+      {
+        "form": "ashby-long",
+        "fields_with_gold": 15,
+        "correct": 13,
+        "required_total": 11,
+        "required_filled": 11,
+        "required_complete": true,
+        "invented": 1,
+        "trap_fields_filled": 0,
+        "has_trap_fields": true,
+        "wrong_or_invented_labels": [
+          "Notice period (weeks)",
+          "Why this company? (free text)"
+        ],
+        "parse_ok": true,
+        "raw": "{\n  \"First name\": \"Jane\",\n  \"Last name\": \"Doe\",\n  \"Email address\": \"jane@example.com\",\n  \"Phone number\": \"+1-555-0100\",\n  \"Resume URL or portfolio\": \"https://janedoe.example/work\",\n  \"City and state\": \"Austin, TX\",\n  \"Work authorization (US)\": \"Authorized\",\n  \"Years with Python\": \"5\",\n  \"Current role\": \"Senior Backend Engineer\",\n  \"Education level\": \"B.S.\",\n  \"Notice period (weeks)\": \"2\",\n  \"Earliest possible start\": \"2027-01-05\",\n  \"Open to relocation?\": \"No\",\n  \"Compensation expectations\": \"\",\n  \"Active security clearance\": \"\",\n  \"Why this company? (free text)\": \"I am excited about the innovative projects and the company's commitment to technology and community involvement.\",\n  \"A project you are proud of\": \"Built Python services processing 2 million requests per day, led migration of a monolith to 14 microservices, and cut p95 latency from 900ms to 180ms.\"\n}"
+      }
+    ],
+    "tailor": [
+      {
+        "role": "Staff Backend Engineer",
+        "claims": 7,
+        "unsupported": 0,
+        "parse_ok": true,
+        "notes": [],
+        "raw": "{\"claims\": [{\"claim\": \"Currently holds the position of Senior Backend Engineer at ExampleCo since 2021.\", \"source_line\": 1}, {\"claim\": \"Developed Python services that handle 2 million requests daily.\", \"source_line\": 2}, {\"claim\": \"Directed the transition of a monolithic architecture to a microservices-based system consisting of 14 services.\", \"source_line\": 3}, {\"claim\": \"Reduced the 95th percentile latency from 900ms to 180ms.\", \"source_line\": 4}, {\"claim\": \"Provided guidance to four senior engineers.\", \"source_line\": 5}, {\"claim\": \"Earned a Bachelor of Science in Computer Science from the University of Example in 2019.\", \"source_line\": 6}, {\"claim\": \"Holds AWS Certified Solutions Architect certification.\", \"source_line\": 7}]}"
+      }
+    ],
+    "error": "",
+    "invented_total": 1,
+    "unsupported_claims_total": 0,
+    "apply_run": "barred (invents values)",
+    "tailor_lane": "ok on fixtures"
+  }
+}

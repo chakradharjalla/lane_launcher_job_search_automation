@@ -13,7 +13,8 @@ What one attempt does:
   1. reads the packet the apply-run/verify step built at <home>/staging/<job>/submit-packet.json
      (the job URL, the pinned form hash, the answers to type and the file paths to upload);
   2. refuses unless the packet's job id and form hash match the arguments, the URL is https on an
-     allowed Greenhouse host, and the ledger's row for the job still has that URL and is pre-submit;
+     allowed ATS host (Greenhouse, Lever or Ashby), and the ledger's row for the job still has
+     that URL and is pre-submit;
   3. opens the page in the dedicated Chrome/Edge window over the loopback DevTools port;
   4. types every packet field and uploads the résumé, deterministically (no model is called);
   5. re-reads the live form and refuses if its hash differs from the pinned one;
@@ -36,7 +37,7 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -45,16 +46,26 @@ import cdp  # noqa: E402
 import ledger  # noqa: E402
 import validator  # noqa: E402
 
-SUBMITTER_NAME = "greenhouse-cdp/1.0"
-ALLOWED_HOSTS = ("job-boards.greenhouse.io", "boards.greenhouse.io")
+SUBMITTER_NAME = "ats-cdp/1.0"   # file keeps its original name for path compatibility; hosts cover Greenhouse, Lever, Ashby
+ALLOWED_HOSTS = ("job-boards.greenhouse.io", "boards.greenhouse.io", "jobs.lever.co", "jobs.ashbyhq.com")
 JOB_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
 FORM_HASH_RE = re.compile(r"[0-9a-f]{8,64}")
 PRE_SUBMIT_STATUSES = ("queued", "filled", "validated")
-CONFIRM_RE = re.compile(r"thank you|application (?:has been |was )?(?:submitted|received)|"
-                        r"we(?:'ve| have) received your application|successfully (?:submitted|applied)", re.I)
+
+
+def ready_for_the_click(conn, row):
+    """Whether the ledger lets a submit start now (#23). The door writes needs-human (\"submit started\") BEFORE it calls the submitter, so that status
+    counts too, but only while the job's current application is still validated: the door marks it needs-human only after a failed attempt."""
+    if row["status"] in PRE_SUBMIT_STATUSES:
+        return True
+    app = ledger.current_application(conn, row["id"]) if row["status"] == "needs-human" else None
+    return bool(app) and app["status"] == "validated"
+CONFIRM_RE = re.compile(r"thank you|thanks for applying|application (?:has been |was )?(?:submitted|received)|"
+                        r"we(?:'ve| have) received your application|successfully (?:submitted|applied)|"
+                        r"you(?:'ve| have) (?:successfully )?applied", re.I)
 LOGIN_RE = re.compile(r"sign in to (?:continue|apply)|log in to (?:continue|apply)|create an account", re.I)
 ERROR_RE = re.compile(r"please (?:fix|complete|correct)|is required|something went wrong|"
-                      r"there (?:was|were) (?:a |an )?(?:problem|error)", re.I)
+                      r"there (?:was|were) (?:a |an )?(?:problem|error)|failed to submit|submission failed|could not submit", re.I)
 MAX_PAGE_TEXT = 20000
 
 
@@ -94,13 +105,32 @@ def _host(url):
 
 
 def allowed_url(url):
-    """https on a Greenhouse application host. A loopback page is allowed ONLY when the test switch is on."""
+    """https on an ATS application host. A loopback page is allowed ONLY when the test switch is on.
+    Userinfo (`@`) is refused, matching build_packet: the host must be the whole authority."""
     host, scheme, port = _host(url)
-    if scheme != "https" or port not in (None, 443):
+    if scheme != "https" or port not in (None, 443) or "@" in (url or ""):
         return False
     if host in ALLOWED_HOSTS:
         return True
     return os.environ.get("JOBPILOT_SUBMITTER_TEST_LOCAL") == "1" and cdp.is_loopback(host)
+
+
+GREENHOUSE_ID_RE = re.compile(r"greenhouse:([A-Za-z0-9._-]+):([A-Za-z0-9._-]+)")
+GREENHOUSE_FORM = "https://job-boards.greenhouse.io/embed/job_app?for={token}&token={jid}"
+
+
+def form_url(job_id, url):
+    """The page a Greenhouse application is actually filled on: the board's embed form, which is the form itself.
+
+    Two reasons, both measured on 2026-12-05. A board's API often links the company's own careers page (…?gh_jid=…), whose host
+    is not an allowed ATS host even though the form is Greenhouse's. And a job-boards.greenhouse.io/<board>/jobs/<id> page is
+    the posting, with an Apply control, not the form: a free model read it, found one submit button and reported the form ready
+    with nothing typed (the bridge refused it as nothing-entered). The embed page for the same board answers 200 with
+    `<form id="application-form">` and the real field names. Any posting that is not a Greenhouse id is returned unchanged."""
+    m = GREENHOUSE_ID_RE.fullmatch((job_id or "").strip())
+    if not m:
+        return url
+    return GREENHOUSE_FORM.format(token=quote(m.group(1)), jid=quote(m.group(2)))
 
 
 def load_packet(home, job_id):
@@ -124,9 +154,9 @@ def check_packet(packet, job_id, form_hash, conn=None):
         raise Refused("the packet's form hash does not match the one the door pinned")
     if not FORM_HASH_RE.fullmatch(str(form_hash or "")):
         raise Refused("the form hash is not in the allowed form")
-    url = packet.get("url")
+    url = form_url(job_id, packet.get("url"))   # a company-hosted Greenhouse link is filled on Greenhouse's embed form
     if not allowed_url(url):
-        raise Refused("the packet's URL is not an allowed Greenhouse https page")
+        raise Refused("the packet's URL is not an allowed ATS https page")
     fields = packet.get("fields")
     if not isinstance(fields, list) or not fields or not all(isinstance(f, dict) for f in fields):
         raise Refused("the packet has no usable field list")
@@ -136,9 +166,9 @@ def check_packet(packet, job_id, form_hash, conn=None):
         row = conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
         if row is None:
             raise Refused("the job is not in the ledger")
-        if (row["url"] or "") != url:
+        if form_url(job_id, row["url"] or "") != url:
             raise Refused("the packet's URL is not the ledger's URL for this job")
-        if row["status"] not in PRE_SUBMIT_STATUSES:
+        if not ready_for_the_click(conn, row):
             raise Refused(f"the job is {row['status']}, not ready to submit")
     files = packet.get("files") or {}
     if not isinstance(files, dict):
@@ -151,6 +181,7 @@ def check_packet(packet, job_id, form_hash, conn=None):
             raise Refused(f"the packet's {name} file does not exist")
         if not _inside(fp.resolve(), Path(home_dir()).resolve()):
             raise Refused(f"the packet's {name} file is outside the private home folder")
+    packet["url"] = url   # the page opened is the one the form lives on, even for a packet built before this mapping existed
     return packet
 
 
@@ -329,11 +360,11 @@ def screenshot(page, path):
     return False
 
 
-def write_receipt(folder, job_id, form_hash, packet, status, reason="", confirmation=None, shot=False, note=""):
+def write_receipt(folder, job_id, form_hash, packet, status, reason="", confirmation=None, shot=False, note="", submitter=SUBMITTER_NAME):
     conf = (confirmation or {}).get("text") or ""
     Path(folder / "confirmation.txt").write_text(conf[:MAX_PAGE_TEXT], encoding="utf-8", newline="\n")
     receipt = {
-        "submitter": SUBMITTER_NAME,
+        "submitter": submitter,
         "job_id": job_id,
         "form_hash": form_hash,
         "status": status,

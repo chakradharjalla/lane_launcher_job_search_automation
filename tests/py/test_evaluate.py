@@ -166,6 +166,62 @@ class DecideTest(unittest.TestCase):
         rec = good(fit_score=2.0, legitimacy={"verdict": "suspicious", "signals": []}, recommend="human-review")
         self.assertEqual(evaluate.decide(rec)["status"], "skipped")
 
+    def test_location_not_ok_never_goes_straight_to_apply(self):
+        # found 2026-12-05 (e2e run): a record with location_ok=false and recommend=apply used to become `scored`; only the verify lane caught it
+        dims = dict(good()["dimensions"], location_ok=False)
+        d = evaluate.decide(good(dimensions=dims, recommend="apply"))
+        self.assertEqual((d["recommend"], d["status"], d["rule"], d["overridden"]), ("human-review", "needs-human", "location", True))
+        self.assertEqual(evaluate.decide(good(dimensions=dims, recommend="skip"))["status"], "skipped")  # already cautious: left alone
+        self.assertEqual(evaluate.decide(good(dimensions=dims, fit_score=2.0, recommend="apply"))["rule"], "below-floor")
+
+    def test_location_fits_is_false_only_when_it_can_be_sure(self):
+        # #15 gap 2: the model's location_ok is checked against the owner's configured places; unknown never overrides
+        fits = evaluate.location_fits
+        home = ["Springfield, IL"]
+        self.assertIs(fits("Remote, Canada; Remote, Poland", home), False)
+        self.assertIs(fits("Austin; Springfield; Denver", home), True)
+        self.assertIs(fits("springfield, il (hybrid)", home), True)          # case and extra words do not matter
+        self.assertIsNone(fits("Remote", home))                                # a bare Remote names no country: cannot tell
+        self.assertIsNone(fits("", home))
+        self.assertIsNone(fits(None, home))
+        self.assertIsNone(fits("Remote, Canada", []))                          # no configured places: never override
+        self.assertIsNone(fits("Remote, Canada", None))
+        self.assertIsNone(fits("Remote, Canada", ["Remote"]))                  # a bare Remote entry names no region
+        self.assertIs(fits("Remote, United States", ["Remote (United States)"]), True)
+        self.assertIs(fits("Remote - US", ["Remote (United States)"]), True)  # the usual abbreviation
+        self.assertIs(fits("Remote, Canada", ["Remote (United States)"]), False)
+        self.assertIs(fits("Remote, Canada", ["Remote (United States)", 7, None]), False)  # junk entries are ignored
+        # 2026-12-05: the owner wants US *remote* or Nashville hybrid, not any US address. Naming the country is not enough.
+        home2 = ["Nashville, TN", "Remote (United States)"]
+        self.assertIs(fits("Cottonwood Heights, Utah, United States", home2), False)   # on-site in the US, not remote
+        self.assertIs(fits("New York, NY, United States", home2), False)
+        self.assertIs(fits("United States", home2), None)                            # names no way of working: cannot tell
+        self.assertIs(fits("US", home2), None)
+        self.assertIs(fits("Nashville, TN (hybrid)", home2), True)
+        self.assertIs(fits("Remote - US", home2), True)
+        self.assertIs(fits("San Francisco, CA; Remote, USA", home2), True)
+
+    def test_enforce_location_only_ever_lowers_location_ok(self):
+        rec = good()
+        out = evaluate.enforce_location(rec, "Remote, Canada", ["Springfield, IL"])
+        self.assertIs(out["dimensions"]["location_ok"], False)
+        self.assertIs(rec["dimensions"]["location_ok"], True)                  # the caller's record is not mutated
+        self.assertIs(evaluate.enforce_location(rec, "Springfield", ["Springfield, IL"])["dimensions"]["location_ok"], True)
+        lowered = good(dimensions=dict(rec["dimensions"], location_ok=False))
+        self.assertIs(evaluate.enforce_location(lowered, "Springfield", ["Springfield, IL"])["dimensions"]["location_ok"], False)
+        self.assertEqual(evaluate.enforce_location({"dimensions": "junk"}, "Remote, Canada", ["Springfield, IL"]), {"dimensions": "junk"})
+
+    def test_preferred_locations_reads_the_profile_and_never_raises(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.assertEqual(evaluate.preferred_locations(home), [])           # no profile folder
+            os.makedirs(os.path.join(home, "profile"))
+            with open(os.path.join(home, "profile", "preferences.yaml"), "w", encoding="utf-8") as f:
+                f.write("locations:\n  - Springfield, IL\n  - Remote (United States)\nremote: hybrid_ok\n")
+            self.assertEqual(evaluate.preferred_locations(home), ["Springfield, IL", "Remote (United States)"])
+            with open(os.path.join(home, "profile", "preferences.yaml"), "w", encoding="utf-8") as f:
+                f.write("locations: [unclosed\n")
+            self.assertEqual(evaluate.preferred_locations(home), [])           # unreadable: no override
+
     def test_the_model_can_only_be_more_cautious(self):
         self.assertEqual(evaluate.decide(good(fit_score=4.9, recommend="skip"))["status"], "skipped")
         d = evaluate.decide(good(fit_score=4.9, recommend="human-review"))

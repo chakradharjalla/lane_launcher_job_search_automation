@@ -211,6 +211,23 @@ class LedgerTest(unittest.TestCase):
         self.assertEqual(cli(self.home, "release", "j1", "--run-id", "r9")[0], 0)  # nothing to release: no error
         self.assertEqual(cli(self.home, "release", "j1")[0], 2)  # the caller must say who it is
 
+    def test_release_lane_frees_only_dead_earlier_runs_of_that_lane(self):
+        # #14: a killed session leaves its claim for 420 minutes. The launcher calls release-lane right after it took the lane lock,
+        # so every earlier run of that lane is dead; another lane's claim and the current run's own claim must stay.
+        for jid, run in (("j1", "tailor-20261205-011603-225"), ("j2", "tailor-20261205-090000-001"),
+                         ("j3", "verify-20261205-011603-225"), ("j4", None), ("j5", "apply-run-20261205-011603-225")):
+            self.add(id=jid, url=f"https://example.com/{jid}")
+            if run:
+                cli(self.home, "claim", jid, "--run-id", run)
+        code, out = cli(self.home, "release-lane", "--lane", "tailor", "--except-run", "tailor-20261205-090000-001")
+        self.assertEqual((code, out), (0, {"released": ["j1"]}))
+        claimed = {j: cli(self.home, "get-job", j)[1]["claimed_by"] for j in ("j1", "j2", "j3", "j4", "j5")}
+        self.assertEqual(claimed, {"j1": None, "j2": "tailor-20261205-090000-001", "j3": "verify-20261205-011603-225",
+                                   "j4": None, "j5": "apply-run-20261205-011603-225"})
+        self.assertEqual(cli(self.home, "release-lane", "--lane", "tailor", "--except-run", "tailor-x")[1], {"released": ["j2"]})
+        self.assertEqual(cli(self.home, "release-lane", "--lane", "nonsense", "--except-run", "x")[0], 2)  # lane must be a known lane
+        self.assertEqual(cli(self.home, "release-lane", "--lane", "tailor")[0], 2)  # the caller must say which run is alive
+
     # ---- H1: the CLI cannot set the door-only statuses or forge a check
     def test_H1_cli_refuses_door_only_statuses(self):
         self.add()

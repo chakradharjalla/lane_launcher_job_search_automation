@@ -194,6 +194,9 @@ def add_job(conn, ctx, a):
             p.write_text(desc, encoding="utf-8")
         if any(f["severity"] == "high" for f in seen["findings"]):
             out["quarantined"] = True
+        elif not ledger.auto_submittable(job):  # #21: the door would refuse this host after two model runs; a person gets the link instead
+            ledger.set_status(conn, out["id"], "needs-human", "manual-apply: " + job["url"])
+            out["manual_apply"] = True
     return out
 
 
@@ -302,6 +305,7 @@ def submit_evaluation(conn, ctx, a):
         raise ledger.Refused(f"excluded: {why}; the job is skipped and was not evaluated")
     if rec.get("job_id") != job_id:
         raise ValueError("record.job_id does not match job_id")
+    rec = evaluate.enforce_location(rec, job["location"], evaluate.preferred_locations(ctx.home))   # the model's location_ok can only be lowered
     d = evaluate.decide(rec, max(4.0, gates["autoSubmit"]["minScore"] / 20))   # ValueError names keys, never values
     save = lambda: ledger.save_evaluation(conn, job_id, json.dumps(rec), d["score"], d["reason"])
     _move(conn, job_id, ("discovered",), d["status"], "submit_evaluation works only on a discovered job", f"evaluation: {d['reason']}", save)

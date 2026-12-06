@@ -40,7 +40,7 @@ A four-voice council (architect, skeptic, pragmatist, critic) settled the archit
 |---|---|---|
 | A. Preference-driven prefilter at ingest | **Build now** | Fixes a measured defect: 19 of 20 queued jobs failed a location check. It fails open (a missing, bare "Remote" or unreadable location is kept), counts every drop by reason, and raises a zero-yield signal so an empty queue is never a silent green. |
 | D. Verified board slugs | **Build now, small** | A rate-limited verifier for Greenhouse, Lever and Ashby slugs (one request each, pause between). No bulk seed list is shipped: verified slugs go in the owner's private config. More boards help only if the owner's region uses these three ATSs, which is not measured. |
-| B. More keyless ATS APIs (Workable, SmartRecruiters, Recruitee) | **Not built; gated** | SmartRecruiters' public posting API answered keyless on 2026-12-05; Workable and Recruitee were not confirmed. But the door refuses those hosts, so every such job would burn a tailor run and then dead-end. Reopen when (1) the regional ATS share is measured and (2) a manual-apply route exists that skips tailor and apply-run and hands the link to a person. |
+| B. More keyless ATS APIs (Workable, SmartRecruiters, Recruitee) | **Not built; gated** | SmartRecruiters' public posting API answered keyless on 2026-12-05; Workable and Recruitee were not confirmed. But the door refuses those hosts, so every such job would burn a tailor run and then dead-end. Reopen when the regional ATS share is measured (#21 item 1, still open). The manual-apply route (#21 item 2) exists since 2026-12-06: a posting added through the discover server whose host the door would refuse is stored `needs-human` with `manual-apply: <url>` (`ledger.auto_submittable`), so it skips tailor and apply-run. |
 | C. Adzuna API adapter | **Design note only** | Needs a key (founder gate), cannot be proven live without one, and its links are believed to redirect through Adzuna, which the door would refuse. Never weaken the host allowlist to make it look end to end. Reopen when the owner supplies a key. |
 | E. Scrapers, session-cookie LinkedIn, third-party auto-apply | **Refused** | Breaks the no-stealth, no-proxy, local-only-data and LinkedIn rules, and adoption is a founder gate. Do not reopen without a written owner decision. |
 
@@ -49,3 +49,21 @@ Open risk the council named: if large employers in the owner's region use Workda
 ## If you want one of these
 
 Pick one source and decide the gate it needs (account or key). The change would be a small keyed or keyless discover job beside `ats_discover.py`, with an offline test against a recorded response, the posting screen on every item, and a rule that only items with a Greenhouse, Lever or Ashby apply URL can ever reach `autoSubmit`. Until then the way to widen discovery is to add more company boards to your private discover config.
+
+## Regional ATS share, measured 2026-12-06 (indicative, issue #21 item 1)
+
+**Method.** One read-only GET of the public careers page of 30 employers I chose (19 in the Nashville area, 11 US-remote tech), 2 s apart, a generic User-Agent, no login, no form. The page text and final URL were searched for the host of 18 ATS products. The sample is mine, not the owner's list; it is small, and a careers page that builds its job links in JavaScript shows no ATS at all.
+
+| Result | Nashville area (19) | US-remote tech (11) |
+|---|---|---|
+| ATS host found | 8 | 4 |
+| of these Greenhouse, Lever or Ashby (what the door accepts) | **0** | 2 (Reddit, SoFi) |
+| of these other | Workday 4, Oracle Recruiting 2, Taleo 1, Jobvite 1 | Phenom 1, Eightfold 1 (Twilio's page names Eightfold, yet its job board in the ledger is Greenhouse) |
+| no ATS host in the page (script-built page or no link) | 4 | 7 |
+| page not reachable (403, 404, DNS) | 7 | 0 |
+
+**What it says.** For the owner's stated places (Nashville hybrid, or US remote), the Nashville employers that could be read use Workday, Oracle Recruiting, Taleo or Jobvite, none of the three the door accepts. The remote tech boards in the ledger are Greenhouse, as the discover job already assumes. So Greenhouse, Lever and Ashby cover the remote-tech half of the target well and the Nashville half not at all in this sample. The 7 unreachable and 11 undetected pages mean this is a lower bound for every product, not a share to quote.
+
+**What it does not say.** A true share over the owner's employers; any employer's ATS when its page hides it; anything about postings that are open now.
+
+**Decision for the owner (founder gate, nothing changed).** Two ways to cover the Nashville half: (a) leave it manual: those jobs reach a person through the manual-apply route (`needs-human`, `manual-apply: <url>`); (b) widen the door's host list, `autoSubmit.sites` and `engine/door/apply_door.py` `ATS_DOMAINS`, to Workday. AIHawk already ships a Workday site note (`workday.md`), so the limit today is the door's allowlist, not the engine; no Workday form has been driven here, so (b) needs its own dry run first. Recommendation: (a) now, and a measured list of the owner's own target employers before any adapter.

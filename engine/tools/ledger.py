@@ -31,6 +31,8 @@ STATUSES = ("discovered", "scored", "skipped", "tailored", "queued", "filled", "
 IN_FLIGHT = ("filled", "validated", "needs-human", "submitted")
 DONE_STATUSES = ("submitted", "confirmed", "replied")   # the door's outcomes: the CLI may not set them
 BLOCKING = IN_FLIGHT + ("confirmed", "replied")         # an application in any of these means "already applied or applying"
+AUTO_ATS_DOMAINS = ("greenhouse.io", "lever.co", "ashbyhq.com")   # the hosts the door and the submitters accept (apply_door.ATS_DOMAINS)
+AUTO_ID_PREFIXES = ("greenhouse", "lever", "ashby")                 # ats_discover ids: a board's careers-page link still has an ATS form (#21)
 CLAIM_MAX_AGE_MINUTES = 420                              # same as $script:PullClaimMaxAgeMinutes in pull.lib.ps1
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 _TIME_GLOB = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z"
@@ -190,6 +192,13 @@ def _check_status(status, internal):
         raise Refused(f"status {status} is set only by the door, never through this command")
 
 
+def auto_submittable(job):
+    """True when the door could ever submit this posting: an ATS host the submitters accept, or an ats_discover id (#21).
+    Anything else would burn a tailor and an apply-run model run and then be refused at the door, so it goes to a person instead."""
+    host = (urlsplit(str(job.get("url") or "")).hostname or "").lower()
+    return any(host == d or host.endswith("." + d) for d in AUTO_ATS_DOMAINS) or str(job.get("id") or "").split(":")[0] in AUTO_ID_PREFIXES
+
+
 def add_job(conn, job, internal=False):
     if not isinstance(job, dict) or not job.get("id"):
         raise ValueError("job needs an id")
@@ -295,6 +304,20 @@ def release(conn, job_id, run_id):
         if cur.rowcount != 1:
             raise Refused(f"job {job_id} is claimed by another run")
     return {"id": job_id, "released": True}
+
+
+LANES = ("discover", "score", "tailor", "apply-run", "verify", "followup", "interview-prep", "review")
+
+
+def release_lane(conn, lane, except_run):
+    """Launcher/operator only (no lane server offers it): free the claims earlier runs of one lane left behind. Run ids are
+    '<lane>-<stamp>' and the launcher calls this right after it took the lane lock, so every other run of that lane is dead (#14)."""
+    prefix = lane + "-"
+    with _write_txn(conn):
+        where = "substr(claimed_by, 1, ?) = ? AND claimed_by <> ?"
+        ids = [r[0] for r in conn.execute(f"SELECT id FROM jobs WHERE {where} ORDER BY id", (len(prefix), prefix, except_run))]
+        conn.execute(f"UPDATE jobs SET claimed_by=NULL, claimed_at=NULL WHERE {where}", (len(prefix), prefix, except_run))
+    return {"released": ids}
 
 
 def add_application(conn, job_id, status="filled", form_hash=None):
@@ -549,6 +572,8 @@ def build_parser():
     s = sub.add_parser("set-status", help=f"set a job status; {door_only}; a job already in one of them cannot be moved out (exit 3)"); s.add_argument("id"); s.add_argument("status"); s.add_argument("--reason")
     s = sub.add_parser("claim", help="claim a job; a claim older than 420 minutes can be taken over"); s.add_argument("id"); s.add_argument("--run-id", required=True)
     s = sub.add_parser("release", help="release a claim; only the run that owns it can"); s.add_argument("id"); s.add_argument("--run-id", required=True)
+    s = sub.add_parser("release-lane", help="launcher/operator: free claims left by dead earlier runs of one lane (run ids are <lane>-<stamp>); the run named in --except-run keeps its own")
+    s.add_argument("--lane", required=True, choices=LANES); s.add_argument("--except-run", required=True)
     s = sub.add_parser("record-outcome", help="confirmed (after submitted) or replied (after submitted or confirmed), against a reference id; for the outcome watcher, not for lanes")
     s.add_argument("id"); s.add_argument("--outcome", required=True, choices=("confirmed", "replied")); s.add_argument("--ref", required=True)
     s = sub.add_parser("resolve-ambiguous", help="operator only: settle a job stuck after an unclear submit, as submitted or not-submitted, with a note; no lane server offers it")
@@ -608,6 +633,8 @@ def _run(conn, args):
         return claim(conn, args.id, args.run_id)
     if c == "release":
         return release(conn, args.id, args.run_id)
+    if c == "release-lane":
+        return release_lane(conn, args.lane, args.except_run)
     if c == "record-outcome":
         return record_outcome(conn, args.id, args.outcome, args.ref)
     if c == "resolve-ambiguous":

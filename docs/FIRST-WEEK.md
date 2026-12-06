@@ -68,7 +68,7 @@ Tick on evidence only.
 - [ ] Token layers on; the baseline diff written down; the answer-cache hit rate known
 - [ ] Validator, verifier and door in place; no `state/submitter.txt` yet (or the careful gates copied in); `run-all-tests.ps1` passes; the fence proof is clean (no NOT DENIED or UNPROVEN item touching submit, vault, profile writes or email)
 - [ ] Host: sleep off, **machine awake and signed in** while lanes are trusted unattended (tasks are interactive-logon only), dedicated user, two planes, watchdog job registered and `state/watchdog-alerts.md` empty, restart-after-reboot tested, a kill switch you can reach from your phone
-- [ ] Heartbeats: an external monitor watches `state/watchdog-last-run.txt` (the watchdog itself cannot alert while the machine is off), and the alert path was proven once by disabling a task
+- [ ] Heartbeats: an external monitor watches `state/watchdog-last-run.txt` (the watchdog itself cannot alert while the machine is off), or `state/heartbeat-url.txt` holds your monitor's ping URL and the hourly watchdog pings it (`ping=off` in the heartbeat line until you write the file); the alert path was proven once by disabling a task
 - [ ] Repo: gitleaks history clean, CI green, CODEOWNERS set (repo owner)
 - [ ] MCP and skills: 8 to 10 maximum, each verified with one real use, `docs/TOOLS.md` complete
 - [ ] A 24-hour unattended trial before the submitter exists; the first 20 applications watched (recommended, not required)

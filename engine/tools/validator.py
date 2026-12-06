@@ -192,6 +192,10 @@ def explicit_values(answers):
             continue
         for f in _forms(v):
             out.setdefault(f, []).append(path)
+    city = _answer_for(answers or {}, "contact.city")   # composed city+state is one traceable value (mapper emits it whole)
+    state = _answer_for(answers or {}, "contact.state")
+    if isinstance(city, str) and isinstance(state, str) and city.strip() and state.strip():
+        out.setdefault(norm(f"{city.strip()}, {state.strip()}"), []).append("contact.city_state")
     return out
 
 
@@ -261,13 +265,18 @@ def validate(fields, answers, gates, resume_text=None):
             else:
                 ok = decline
                 why = "ok" if ok else f"needs-answer:{cat}"
-        elif key:  # the filler named the answers entry: that entry, and only it, must match
+        elif key:  # the filler named the answers entry: that entry, and only it, must match (by design, even for source=resume: see ResumeUncheckedTest)
             want = _answer_for(answers or {}, key)
             ok = _explicit(want) and norm(value) in _forms(want)
             why = "ok" if ok else "value-not-in-answers"
         elif src == "resume":
             ok = resume_text is None or re.search(r"(?<!\w)" + re.escape(norm(value)) + r"(?!\w)", norm(resume_text)) is not None
             why = ("resume-unchecked" if resume_text is None else "ok") if ok else "value-not-in-resume"
+        elif src == "custom" and str(f.get("type") or "").lower() == "textarea" and len(str(value)) > 40:
+            # Long free text (a cover note) is new prose by design: no answers leaf can hold it and lanes
+            # cannot write answers.yaml. Its truthfulness gate is claims_check on the staged cover-note.md
+            # (enforced at mark_queued), not this trace. Short custom answers still must trace above.
+            ok, why = True, "ok-custom-free-text"
         else:
             ok = norm(value) in known
             why = "ok" if ok else "value-not-in-answers"

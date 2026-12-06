@@ -22,6 +22,7 @@ TABLE = [
     (r"phone|mobile|telephone", "contact.phone"),
     (r"linked\s*in", "links.linkedin"),
     (r"git\s*hub", "links.github"),
+    (r"\bcity\b.*\bstate\b|\bstate\b.*\bcity\b|location\s*\(\s*city", "contact.city_state"),
     (r"\bcity\b|town", "contact.city"),
     (r"start\s*date|available\s+to\s+start|earliest\s+start|when\s+can\s+you\s+start", "availability.start_date"),
 ]
@@ -31,6 +32,14 @@ def map_fields(fields, answers):
     mapped, unmapped = [], []
     for f in fields:
         key = next((k for rx, k in TABLE if re.search(rx, str(f.get("label", "")), re.I)), None)
+        if key == "contact.city_state":  # composed from two answers leaves; validator traces it via explicit_values
+            city = _answer_for(answers or {}, "contact.city")
+            state = _answer_for(answers or {}, "contact.state")
+            if isinstance(city, str) and isinstance(state, str) and city.strip() and state.strip():
+                mapped.append({**f, "value": f"{city.strip()}, {state.strip()}", "source": "answers", "answer_key": None})
+            else:
+                unmapped.append(f)
+            continue
         val = _answer_for(answers or {}, key) if key else None
         if val is None or isinstance(val, (dict, list)):
             unmapped.append(f)

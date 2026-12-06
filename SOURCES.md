@@ -69,4 +69,4 @@ Run logs and backups; the owner-specific gate data and merge exclusions; per-pro
 
 ## External projects
 
-AIHawk (`feder-cr/Jobs_Applier_AI_Agent`, MIT) was read for facts only; no code was copied. See `docs/AIHAWK-FACTS.md`.
+AIHawk (`feder-cr/Jobs_Applier_AI_Agent`, MIT) was read for facts only; no code was copied. Since 2026-12-05 it is the required apply engine, installed pinned to commit `2e7599c35bde81936ceb70ee4c2a1a18675d2006` and not vendored. See `docs/AIHAWK-FACTS.md`.

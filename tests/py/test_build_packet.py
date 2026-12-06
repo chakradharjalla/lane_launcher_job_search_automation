@@ -57,7 +57,7 @@ class BuildPacketTest(unittest.TestCase):
     def test_a_non_greenhouse_url_is_refused(self):
         with self.assertRaises(build_packet.Refused) as e:
             self.build(url="https://evil.example/acme")
-        self.assertIn("allowed Greenhouse", str(e.exception))
+        self.assertIn("allowed ATS", str(e.exception))
 
     def test_a_loopback_url_needs_the_test_switch(self):
         old = os.environ.pop("JOBPILOT_SUBMITTER_TEST_LOCAL", None)
@@ -110,6 +110,19 @@ class BuildPacketTest(unittest.TestCase):
     def test_a_bad_job_id_is_refused(self):
         with self.assertRaises(build_packet.Refused):
             self.build(job_id="../escape")
+
+    def test_a_company_hosted_greenhouse_job_builds_a_packet_on_the_embed_form(self):
+        # 2026-12-05: the board links the company's own careers page; the form is Greenhouse's, served at its embed page.
+        conn = ledger.connect(self.home)
+        self.addCleanup(conn.close)
+        company = "https://www.coinbase.com/careers/positions/8144836?gh_jid=8144836"
+        ledger.add_job(conn, {"id": "greenhouse:coinbase:8144836", "company": "Coinbase", "title": "Staff Data Engineer",
+                              "url": company, "status": "queued", "score": 90})
+        packet, _ = self.build(job_id="greenhouse:coinbase:8144836", url=company, conn=conn)
+        self.assertEqual(packet["url"], "https://job-boards.greenhouse.io/embed/job_app?for=coinbase&token=8144836")
+        with self.assertRaises(build_packet.Refused) as e:   # another board's form is not this job's URL
+            self.build(job_id="greenhouse:coinbase:8144836", url="https://job-boards.greenhouse.io/embed/job_app?for=other&token=1", conn=conn)
+        self.assertIn("ledger's URL", str(e.exception))
 
     def test_an_unreadable_snapshot_is_a_usage_error_from_main(self):
         bad = self.home / "bad.json"

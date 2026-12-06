@@ -607,6 +607,25 @@ Check 'F16: a timeout releases the claim' { "$($r.Status) $(Get-ClaimRelease $lg
 $h = New-LaneHome 'tailor'; Set-Backend $h "backend=free`n"; $lg = [Collections.Generic.List[string]]::new(); $c = [Collections.Generic.List[object]]::new()
 $r = Start-Lane 'tailor' $h (New-Deps $c (New-FakeLedger @((Job 'j1' 'scored' 80)) $lg -FailClaimWith 'job j1 already claimed by another run') -More @{ PoolFile = $localPool })
 Check 'F16: a claim the ledger refused is not released (it was never ours)' { "$($r.Cause) $(Get-ClaimRelease $lg)" } 'claim-refused 1/0/False/False'
+# ---- #14: a killed session leaves its claim for 420 minutes; the launcher frees dead earlier runs of this lane once it holds the lane lock
+$h = New-LaneHome 'tailor'; Set-Backend $h "backend=free`n"; $lg = [Collections.Generic.List[string]]::new(); $c = [Collections.Generic.List[object]]::new()
+$r = Start-Lane 'tailor' $h (New-Deps $c (New-FakeLedger @((Job 'j1' 'scored' 80)) $lg) -More @{ PoolFile = $localPool })
+$rl = @($lg | Where-Object { $_ -match '^release-lane --lane tailor --except-run tailor-\d{8}-\d{6}-\d{3}$' })
+Check '#14: a real run calls release-lane for its own lane with its own run id, once, before the pull claims anything' { "$($r.Status)/$($rl.Count)/$([array]::IndexOf(@($lg), $rl[0]) -lt [array]::IndexOf(@($lg), @($lg | Where-Object { $_ -match '^claim ' })[0]))" } 'ran/1/True'
+$h = New-LaneHome 'tailor'; Set-Backend $h "backend=free`n"; $lg = [Collections.Generic.List[string]]::new(); $c = [Collections.Generic.List[object]]::new()
+$null = Start-Lane 'tailor' $h (New-Deps $c (New-FakeLedger @((Job 'j1' 'scored' 80)) $lg) -More @{ PoolFile = $localPool }) -DryRun
+Check '#14: a dry run changes nothing, so it never calls release-lane' { @($lg | Where-Object { $_ -match '^release' }).Count } '0'
+# ---- #12: exit 0 on a pulled job whose ledger row did not change is cause=no-progress, not ok (a model that only describes tool calls as text)
+$h = New-LaneHome 'tailor'; Set-Backend $h "backend=free`n"; $c = [Collections.Generic.List[object]]::new()
+$r = Start-Lane 'tailor' $h (New-Deps $c (New-FakeLedger @((Job 'j1' 'scored' 80))) -More @{ PoolFile = $localPool })
+Check '#12: a session that exits 0 and changes nothing on its job is logged ran/no-progress' { "$($r.Status)/$($r.Cause)/$((Get-RunLines $h)[-1] -match 'cause=no-progress')" } 'ran/no-progress/True'
+$h = New-LaneHome 'tailor'; Set-Backend $h "backend=free`n"; $c = [Collections.Generic.List[object]]::new(); $j1 = Job 'j1' 'scored' 80
+$moves = { param($x) $j1.status = 'tailored'; New-SessionResult -Exit 0 -Cause 'ok' -Final "HANDOVER x`ndone: nothing" -Turns 5 -Backend $x.Backend }.GetNewClosure()
+$r = Start-Lane 'tailor' $h (New-Deps $c (New-FakeLedger @($j1)) -More @{ PoolFile = $localPool; RunSession = $moves })
+Check '#12: a session that moved its job row is logged ran/ok' { "$($r.Status)/$($r.Cause)" } 'ran/ok'
+$h = New-LaneHome 'discover'; $c = [Collections.Generic.List[object]]::new()
+$r = Start-Lane 'discover' $h (New-Deps $c (New-FakeLedger @((Job 'j1' 'discovered' 80))))
+Check '#12: a lane that pulls no job (discover) keeps cause=ok: there is no row to compare' { "$($r.Status)/$($r.Cause)" } 'ran/ok'
 $h = New-LaneHome 'discover'; $lg = [Collections.Generic.List[string]]::new(); $c = [Collections.Generic.List[object]]::new()
 $null = Start-Lane 'discover' $h (New-Deps $c (New-FakeLedger @((Job 'j1' 'discovered' 80)) $lg))
 Check 'F16: a lane that pulls nothing claims and releases nothing' { @($lg | Where-Object { $_ -match '^(claim|release) ' }).Count } '0'
