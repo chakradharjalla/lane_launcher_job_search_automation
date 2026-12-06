@@ -31,6 +31,8 @@ STATUSES = ("discovered", "scored", "skipped", "tailored", "queued", "filled", "
 IN_FLIGHT = ("filled", "validated", "needs-human", "submitted")
 DONE_STATUSES = ("submitted", "confirmed", "replied")   # the door's outcomes: the CLI may not set them
 BLOCKING = IN_FLIGHT + ("confirmed", "replied")         # an application in any of these means "already applied or applying"
+AUTO_ATS_DOMAINS = ("greenhouse.io", "lever.co", "ashbyhq.com")   # the hosts the door and the submitters accept (apply_door.ATS_DOMAINS)
+AUTO_ID_PREFIXES = ("greenhouse", "lever", "ashby")                 # ats_discover ids: a board's careers-page link still has an ATS form (#21)
 CLAIM_MAX_AGE_MINUTES = 420                              # same as $script:PullClaimMaxAgeMinutes in pull.lib.ps1
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 _TIME_GLOB = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z"
@@ -188,6 +190,13 @@ def _check_status(status, internal):
         raise ValueError(f"unknown status: {status}")
     if status in DONE_STATUSES and not internal:
         raise Refused(f"status {status} is set only by the door, never through this command")
+
+
+def auto_submittable(job):
+    """True when the door could ever submit this posting: an ATS host the submitters accept, or an ats_discover id (#21).
+    Anything else would burn a tailor and an apply-run model run and then be refused at the door, so it goes to a person instead."""
+    host = (urlsplit(str(job.get("url") or "")).hostname or "").lower()
+    return any(host == d or host.endswith("." + d) for d in AUTO_ATS_DOMAINS) or str(job.get("id") or "").split(":")[0] in AUTO_ID_PREFIXES
 
 
 def add_job(conn, job, internal=False):

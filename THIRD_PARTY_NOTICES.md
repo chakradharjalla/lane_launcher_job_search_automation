@@ -12,7 +12,7 @@ None from a third-party project. The engine's launcher, fence, door and tools ar
 |---|---|---|---|
 | career-ops | MIT | Evaluation across several dimensions, a 1 to 5 score with a floor, a posting-legitimacy check, interview-prep and debrief files, analytics | Ideas and prompt structure only. If you copy its text or its company list, keep its MIT notice here and read its licence file first. |
 | ApplyPilot | AGPL-3.0 | Parking stuck jobs during an overnight run and handling them later in a small local review page | **Ideas only. Copy no code.** AGPL would require releasing modified deployed source under the same licence, which conflicts with this repo's licence. |
-| AIHawk | see `docs/AIHAWK-FACTS.md` | Required apply engine (owner decision 2026-12-05) | Installed pinned to a commit, not bundled and not vendored. It has no headless command line, but its `Session` has no screen in it; it has hard-coded gateway settings and non-optional telemetry. |
+| AIHawk | see `docs/AIHAWK-FACTS.md` | Required apply engine (owner decision 2026-12-05) | Installed pinned to a commit, not bundled and not vendored. It has no headless command line, but its `Session` has no screen in it; it has hard-coded gateway settings and non-optional telemetry. Exception: `engine/aihawk_bridge/plugins/greenhouse.md` is AIHawk's bundled Greenhouse plugin text (MIT, same licence) plus Job Pilot's added steps for the form's lists; the bridge copies it into AIHawk's own plugin folder, where AIHawk lets a person's file replace the bundled one. |
 | JobTrackerPro and similar trackers | mixed | Turning job-related email into pipeline states | Idea only. |
 | JobSync, OpenApply | MIT | References for tracker layouts | References only. |
 

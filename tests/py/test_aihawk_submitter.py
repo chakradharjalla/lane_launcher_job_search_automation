@@ -285,5 +285,29 @@ class AihawkThroughTheDoorTest(unittest.TestCase):
         self.assertEqual(len(list((self.home / "receipts").rglob("receipt.json"))), 1, "a parked job is never sent to the engine again")
 
 
+class SitePluginTest(unittest.TestCase):
+    """Job Pilot's own Greenhouse note replaces AIHawk's bundled one (a file in <workspace>/plugins wins). Two dry runs on 2026-12-06
+    (SoFi, Coinbase) typed a country and a city into the form's React-select lists and never chose an option."""
+
+    def test_the_note_is_copied_into_the_workspace_and_nothing_else_there_is_touched(self):
+        with tempfile.TemporaryDirectory() as d:
+            ws = Path(d)
+            (ws / "cv.md").write_text("keep", encoding="utf-8")
+            ah.install_plugins(ws)
+            ah.install_plugins(ws)   # every run copies again: the repo's text is the text in force
+            got = ws / "plugins" / "greenhouse.md"
+            self.assertEqual(got.read_text(encoding="utf-8"), (ah.PLUGINS_DIR / "greenhouse.md").read_text(encoding="utf-8"))
+            self.assertEqual((ws / "cv.md").read_text(encoding="utf-8"), "keep")
+
+    def test_the_note_has_the_front_matter_aihawk_requires_and_the_option_steps(self):
+        text = (ah.PLUGINS_DIR / "greenhouse.md").read_text(encoding="utf-8")
+        head = text.split("---")[1]
+        self.assertIn("name: greenhouse", head)
+        self.assertIn("hosts: [greenhouse.io]", head)
+        self.assertIn("#react-select-<field id>-option-0", text)
+        self.assertIn("Never click `#react-select-<field id>-listbox`", text)
+        self.assertIn("button[type='submit']", text, "the bundled text this one replaces must survive in it")
+
+
 if __name__ == "__main__":
     unittest.main()

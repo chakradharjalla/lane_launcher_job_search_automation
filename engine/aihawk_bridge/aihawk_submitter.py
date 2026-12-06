@@ -30,6 +30,7 @@ import argparse
 import contextlib
 import os
 import re
+import shutil
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -132,6 +133,19 @@ def _dry_run_env(on):
                 os.environ[DRY_RUN_ENV] = before
 
 
+PLUGINS_DIR = HERE / "plugins"
+
+
+def install_plugins(workspace):
+    """Put Job Pilot's own site notes where AIHawk looks for a person's plugins: a file in <workspace>/plugins replaces the bundled plugin
+    of the same name (AIHawk docs/plugins.md). Copied on every run, so the text in this repo is the text in force. The greenhouse note adds
+    how to choose from the form's React-select lists, which two dry runs on 2026-12-06 could not do (facts 8.24)."""
+    dest = Path(workspace) / "plugins"
+    dest.mkdir(parents=True, exist_ok=True)
+    for f in sorted(PLUGINS_DIR.glob("*.md")):
+        shutil.copyfile(f, dest / f.name)
+
+
 def run_aihawk(job, dry_run):
     """Hand one job to AIHawk's Session and return its outcome as plain fields. Imports AIHawk here, so everything above runs without it."""
     import asyncio
@@ -144,6 +158,7 @@ def run_aihawk(job, dry_run):
 
     workspace = Path(os.environ.get("AIHAWK_HOME") or default_home())
     local = local_model_base()   # raises Refused for anything off this machine, before AIHawk or the CV are touched
+    install_plugins(workspace)
     try:
         session = Session(workspace)
     except ConfigError as e:

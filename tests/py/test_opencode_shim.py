@@ -184,6 +184,39 @@ class RunnerTest(unittest.TestCase):
             self.assertLess(time.monotonic() - began, 15, "a killed launcher's child must not hold the shim open")
 
 
+@unittest.skipUnless(sys.platform == "win32", "the fake `claude` is a .cmd file")
+class ClaudeRunnerTest(unittest.TestCase):
+    """claude_run is the paid-plan route: one locked-down `claude -p` call per request, prompt on stdin, reply as text (issue #22,
+    2026-12-06: the free OpenCode allowance said retry in 3.7 h, and a Claude call answers in 5 s where a free model took 100 s)."""
+
+    def fake_claude(self, d, body):
+        path = Path(d) / "claude.cmd"
+        path.write_text("@echo off\r\n" + body + "\r\n", encoding="utf-8")
+        return str(path)
+
+    def test_the_reply_is_read_and_every_tool_setting_and_hook_is_switched_off(self):
+        with tempfile.TemporaryDirectory() as d:
+            exe = self.fake_claude(d, 'echo %* > "%~dp0argv.txt"\r\nmore\r\necho reply text')
+            with mock.patch.object(sh.shutil, "which", lambda name: exe):
+                text, err = sh.claude_run("claude-haiku-5-5", "the prompt", timeout=30)
+            argv = Path(d, "argv.txt").read_text(encoding="utf-8")
+        self.assertEqual((text.split(), err), (["the", "prompt", "reply", "text"], ""))   # the fake echoes its stdin first: the prompt arrived on stdin
+        for flag in ("-p", "--model claude-haiku-5-5", "--tools", "--strict-mcp-config", "--setting-sources", "--disable-slash-commands", "--no-session-persistence"):
+            self.assertIn(flag, argv)
+
+    def test_a_failed_call_names_a_limit_or_a_login_and_ignores_the_sign_in_warning(self):
+        with tempfile.TemporaryDirectory() as d:
+            for body, want in (("echo Usage limit reached 1>&2\r\nexit /b 1", "claude-limit"), ("echo please run claude auth login 1>&2\r\nexit /b 1", "claude-auth"),
+                               ("echo boom 1>&2\r\nexit /b 1", "exit-1"), ("echo Warning: this sign-in can end at any time 1>&2\r\necho fine", "")):
+                exe = self.fake_claude(d, body)
+                with mock.patch.object(sh.shutil, "which", lambda name: exe):
+                    self.assertEqual(sh.claude_run("claude-haiku-5-5", "p", timeout=30)[1], want)
+
+    def test_only_claude_family_ids_are_kept_and_the_cooldown_kinds_hold(self):
+        self.assertEqual(sh.claude_pool(["claude-haiku-5-5", "gpt-5", "opencode/x-free", "claude-sonnet-5-5", "claude-haiku-5-5"]), ["claude-haiku-5-5", "claude-sonnet-5-5"])
+        self.assertEqual((sh.cooldown_kind("claude-limit"), sh.cooldown_kind("claude-auth"), sh.cooldown_kind("exit-1")), ("limit", "auth", "other"))
+
+
 class HttpTest(unittest.TestCase):
     def test_a_chat_completion_comes_back_in_the_openai_shape(self):
         run = FakeRun({"a": '{"tool": "finish_form", "arguments": {}}'})

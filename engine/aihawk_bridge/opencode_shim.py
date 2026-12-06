@@ -23,6 +23,9 @@ Not proven: the quality of any free model as a form filler; screenshots are not 
 from AIHawk's text readings); each model call costs a full `opencode run` start, a few seconds; free models' data terms were not read, so
 use a throwaway profile, not a real CV and real answers, with this.
 
+--backend claude (2026-12-06): the same translation over `claude -p` with the owner's Claude plan, for when the free allowance is spent (OpenCode's
+error said `retryAfterMs` 13,215,000, 3.7 h). A Claude call answered in about 5 s; the pool file then lists claude-* ids, one per line.
+
 Usage: python opencode_shim.py --pool-file <file of ids, one per line> [--port 8799] [--catalog <models.json>] [--call-timeout 300]
 --call-timeout is the seconds one model gets before the shim moves to the next. AIHawk's browser page was lost after model pauses of 130 s
 and more (facts 8.15), so a shorter wait may keep it open; not measured.
@@ -49,6 +52,7 @@ COOLDOWN = {"limit": 1800, "auth": 21600, "other": 3600}
 TOOL_TRIES = 3          # a prose turn with tools offered is a dead turn, so a request may ask up to this many models for a tool call
 TOOL_DEADLINE = 420.0   # seconds one request may spend looking for a model that calls a tool
 PROSE_REST = 120        # seconds a model that wrote prose sits out, so the next request asks another
+CLAUDE_NAME = re.compile(r"claude-(haiku|sonnet|opus)-[a-z0-9.\-]+")   # --backend claude: the owner's own Claude plan, Claude family only
 FREE_NAME = re.compile(r"opencode(-go)?/[a-z0-9][a-z0-9.\-]*-free|opencode/big-pickle")
 # Replaces the owner's global OpenCode config for this run: no MCP server, no tool a model could use, no paid provider.
 LOCKED_CONFIG = {"mcp": {}, "mcpServers": {}, "tools": {"execute": "deny"},
@@ -248,6 +252,41 @@ def opencode_run(model, prompt, timeout=300):
     return (None, err) if err else (None, f"exit-{returncode}") if returncode else (text, "")
 
 
+def claude_pool(ids):
+    """The Claude-family ids of a pool file, in order, once each. Anything else is dropped: this route never reaches another vendor."""
+    return [i for i in dict.fromkeys(ids) if CLAUDE_NAME.fullmatch(i)]
+
+
+def claude_run(model, prompt, timeout=300):
+    """One `claude -p` text call, locked down: no tool, no MCP server, no settings or hooks, no session saved, an empty folder as cwd.
+    The prompt goes in on stdin and the reply comes back from a file, as in opencode_run. Returns (text, error type).
+    Uses the owner's Claude sign-in, so the prompt (a CV and answers) goes to Anthropic, the vendor of this session too."""
+    exe = shutil.which("claude")
+    if not exe:
+        return None, "claude-missing"
+    d = Path(tempfile.mkdtemp(prefix="aihawk-shim-claude-"))
+    try:
+        (d / "prompt.txt").write_text(prompt, encoding="utf-8")
+        out_path, err_path = d / "out.txt", d / "err.txt"
+        argv = [exe, "-p", "--model", model, "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "",
+                "--disable-slash-commands", "--no-session-persistence", "--output-format", "text",
+                "--system-prompt", "Reply exactly as the user's message says, nothing else."]
+        with (d / "prompt.txt").open("rb") as stdin, out_path.open("w", encoding="utf-8") as out, err_path.open("w", encoding="utf-8") as errf:
+            proc = subprocess.Popen(argv, cwd=d, stdin=stdin, stdout=out, stderr=errf)
+            try:
+                returncode = proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                _kill_tree(proc)
+                return None, "timeout"
+        text = out_path.read_text(encoding="utf-8", errors="replace")
+        said = err_path.read_text(encoding="utf-8", errors="replace").lower()
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    if not returncode:   # stderr carries a sign-in expiry warning on a good call, so it is read only after a failure
+        return text, ""
+    return None, "claude-limit" if re.search(r"limit|quota|rate|overloaded|429", said) else "claude-auth" if re.search(r"auth|log ?in|sign.?in|credential|401", said) else f"exit-{returncode}"
+
+
 def make_server(rotation, port=8799):
     lock = threading.Lock()   # one model call at a time: AIHawk's loop is sequential, and free limits are per allowance
 
@@ -325,18 +364,24 @@ def main(argv=None):
     p.add_argument("--port", type=int, default=8799)
     p.add_argument("--catalog", default=str(Path.home() / ".cache" / "opencode" / "models.json"))
     p.add_argument("--call-timeout", type=int, default=300, help="seconds one model gets before the next is tried (default 300)")
+    p.add_argument("--backend", choices=("opencode", "claude"), default="opencode",
+                   help="opencode: free models through `opencode run` (default). claude: the owner's Claude plan through `claude -p`; the pool file lists claude-* ids")
     a = p.parse_args(argv)
     if a.call_timeout < 10:
         p.error("--call-timeout must be at least 10 seconds")
     ids = [l.strip() for l in Path(a.pool_file).read_text(encoding="utf-8").splitlines() if l.strip() and not l.strip().startswith("#")]
-    kept, rejected = free_pool(ids, load_catalog(a.catalog))
+    run = claude_run if a.backend == "claude" else opencode_run
+    if a.backend == "claude":
+        kept, rejected = claude_pool(ids), [(i, "not a Claude model id") for i in ids if not CLAUDE_NAME.fullmatch(i)]
+    else:
+        kept, rejected = free_pool(ids, load_catalog(a.catalog))
     for i, why in rejected:
         print(f"skipped {i}: {why}", file=sys.stderr)
     if not kept:
-        print("no free model left in the pool", file=sys.stderr)
+        print("no usable model left in the pool", file=sys.stderr)
         return 2
-    server = make_server(Rotation(kept, functools.partial(opencode_run, timeout=a.call_timeout), log=lambda line: print(time.strftime("%H:%M:%S"), line, file=sys.stderr, flush=True)), a.port)   # model, seconds, size: never the content
-    print(f"listening on http://127.0.0.1:{server.server_address[1]}/v1 with {len(kept)} free models: {', '.join(kept)}", flush=True)
+    server = make_server(Rotation(kept, functools.partial(run, timeout=a.call_timeout), log=lambda line: print(time.strftime("%H:%M:%S"), line, file=sys.stderr, flush=True)), a.port)   # model, seconds, size: never the content
+    print(f"listening on http://127.0.0.1:{server.server_address[1]}/v1 with {len(kept)} {'Claude' if a.backend == 'claude' else 'free'} models: {', '.join(kept)}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

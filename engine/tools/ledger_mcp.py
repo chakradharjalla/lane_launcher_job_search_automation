@@ -194,6 +194,9 @@ def add_job(conn, ctx, a):
             p.write_text(desc, encoding="utf-8")
         if any(f["severity"] == "high" for f in seen["findings"]):
             out["quarantined"] = True
+        elif not ledger.auto_submittable(job):  # #21: the door would refuse this host after two model runs; a person gets the link instead
+            ledger.set_status(conn, out["id"], "needs-human", "manual-apply: " + job["url"])
+            out["manual_apply"] = True
     return out
 
 
