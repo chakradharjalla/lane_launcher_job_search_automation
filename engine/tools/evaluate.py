@@ -126,6 +126,8 @@ def decide(record, min_score=4.0, excluded=False):
 
 
 _BARE_PLACES = ("remote", "anywhere", "worldwide", "global")
+_REMOTE_WORD = re.compile(r"\b(?:remote|anywhere)\b")
+_ONLY_COUNTRY = re.compile(r"(?:united states(?: of america)?|u\.?s\.?a?\.?)")
 
 
 def preferred_locations(home):
@@ -138,9 +140,8 @@ def preferred_locations(home):
         return []
 
 
-def location_fits(posting, locations):
-    """False only when the posting names places and none of them is one the owner listed; True when one is; None when it cannot tell
-    (no list, no places, a bare "Remote"). shortcut: substring match on city or region words, no geocoding; upgrade when a real miss shows up."""
+def _wanted_locations(locations):
+    """Each entry as (kind, words): "remote" for "Remote (United States)" (a place this machine may be), "near" for "Nashville, TN"."""
     wanted = []
     for loc in locations or ():
         if not isinstance(loc, str) or not loc.strip():
@@ -149,15 +150,35 @@ def location_fits(posting, locations):
         if s.startswith("remote"):
             m = re.search(r"\(([^)]*)\)|,\s*(.+)$", s)
             w = (m.group(1) or m.group(2)).strip() if m else ""
+            if w:
+                wanted.append(("remote", w))
         else:
             w = s.split(",")[0].strip()
-        if w:
-            wanted.append(w)
+            if w:
+                wanted.append(("near", w))
+    return wanted
+
+
+def location_fits(posting, locations):
+    """False only when the posting names places and none of them can be worked from the owner's list; True when one can; None when
+    it cannot tell (no list, no places, a bare "Remote", or the bare country with no word saying how). A remote entry must also say
+    remote: "Cottonwood Heights, Utah, United States" is not "Remote (United States)" just because both name the country.
+    shortcut: substring match on city or region words, no geocoding; upgrade when a real miss shows up."""
+    wanted = _wanted_locations(locations)
     places = [x.strip().lower() for x in re.split(r"[;|]", posting) if x.strip()] if isinstance(posting, str) else []
     if not wanted or not places or any(p in _BARE_PLACES for p in places):
         return None
     hit = lambda w, p: w in p or (w == "united states" and re.search(r"(?<!\w)(usa|us|u\.s\.)(?!\w)", p) is not None)  # noqa: E731
-    return any(hit(w, p) for w in wanted for p in places)
+    unknown = False
+    for kind, w in wanted:
+        for p in places:
+            if not hit(w, p):
+                continue
+            if kind == "near" or _REMOTE_WORD.search(p):
+                return True
+            if _ONLY_COUNTRY.fullmatch(p.strip()):   # "United States" alone: how it is worked is not said
+                unknown = True
+    return None if unknown else False
 
 
 def enforce_location(record, posting, locations):

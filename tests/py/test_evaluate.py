@@ -191,6 +191,15 @@ class DecideTest(unittest.TestCase):
         self.assertIs(fits("Remote - US", ["Remote (United States)"]), True)  # the usual abbreviation
         self.assertIs(fits("Remote, Canada", ["Remote (United States)"]), False)
         self.assertIs(fits("Remote, Canada", ["Remote (United States)", 7, None]), False)  # junk entries are ignored
+        # 2026-12-05: the owner wants US *remote* or Nashville hybrid, not any US address. Naming the country is not enough.
+        home2 = ["Nashville, TN", "Remote (United States)"]
+        self.assertIs(fits("Cottonwood Heights, Utah, United States", home2), False)   # on-site in the US, not remote
+        self.assertIs(fits("New York, NY, United States", home2), False)
+        self.assertIs(fits("United States", home2), None)                            # names no way of working: cannot tell
+        self.assertIs(fits("US", home2), None)
+        self.assertIs(fits("Nashville, TN (hybrid)", home2), True)
+        self.assertIs(fits("Remote - US", home2), True)
+        self.assertIs(fits("San Francisco, CA; Remote, USA", home2), True)
 
     def test_enforce_location_only_ever_lowers_location_ok(self):
         rec = good()
