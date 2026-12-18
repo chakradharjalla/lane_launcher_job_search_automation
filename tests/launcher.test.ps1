@@ -626,6 +626,35 @@ Check '#12: a session that moved its job row is logged ran/ok' { "$($r.Status)/$
 $h = New-LaneHome 'discover'; $c = [Collections.Generic.List[object]]::new()
 $r = Start-Lane 'discover' $h (New-Deps $c (New-FakeLedger @((Job 'j1' 'discovered' 80))))
 Check '#12: a lane that pulls no job (discover) keeps cause=ok: there is no row to compare' { "$($r.Status)/$($r.Cause)" } 'ran/ok'
+# ---- #12: the two remaining acceptance items - staging counts as evidence, and applied is never taken from the model's tail
+$h = New-LaneHome 'tailor'; Set-Backend $h "backend=free`n"; $c = [Collections.Generic.List[object]]::new()
+$writes = { param($x) $p = Join-Path (Join-Path $x.HomeDir 'staging') 'j1'; $null = New-Item -ItemType Directory -Force -Path $p; [IO.File]::WriteAllText((Join-Path $p 'resume.md'), 'a tailored resume'); New-SessionResult -Exit 0 -Cause 'ok' -Final "HANDOVER x`ndone: nothing" -Turns 5 -Backend $x.Backend }.GetNewClosure()
+$r = Start-Lane 'tailor' $h (New-Deps $c (New-FakeLedger @((Job 'j1' 'scored' 80))) -More @{ PoolFile = $localPool; RunSession = $writes })
+Check '#12: staging files written on an unchanged ledger row are evidence, so the run is ran/ok' { "$($r.Status)/$($r.Cause)" } 'ran/ok'
+$h = New-LaneHome 'tailor'; Set-Backend $h "backend=free`n"; $c = [Collections.Generic.List[object]]::new()
+$boast = { param($x) New-SessionResult -Exit 0 -Cause 'ok' -Final "HANDOVER x`n--- LANE-HANDOVER-TAIL v1 ---`n{`"applied`":1,`"blocked`":[],`"needs_answer`":[],`"next`":`"none`"}`n--- END LANE-HANDOVER-TAIL ---" -Turns 5 -Backend $x.Backend }.GetNewClosure()
+$r = Start-Lane 'tailor' $h (New-Deps $c (New-FakeLedger @((Job 'j1' 'scored' 80))) -More @{ PoolFile = $localPool; RunSession = $boast })
+$line12 = (Get-RunLines $h)[-1]
+Check '#12: a no-progress run logs applied=0 even when the model tail claims applied: 1' { "$($r.Cause)/$($line12 -match 'applied=0')/$($line12 -notmatch 'applied=1')" } 'no-progress/True/True'
+$hSig = New-LaneHome 'tailor'; $sig0 = Get-LaneStagingSignature $hSig 'j1'
+$dSig = Join-Path (Join-Path $hSig 'staging') 'j1'; $null = New-Item -ItemType Directory -Force -Path $dSig
+$sig1 = Get-LaneStagingSignature $hSig 'j1'; [IO.File]::WriteAllText((Join-Path $dSig 'resume.md'), 'x'); $sig2 = Get-LaneStagingSignature $hSig 'j1'
+Check '#12: the staging signature is empty before any staged file and changes when one is written' { "$([bool]$sig0)/$([bool]$sig1)/$([bool]$sig2)/$($sig1 -ne $sig2)" } 'False/True/True/True'
+$hSig2 = New-LaneHome 'tailor'; $dSig2 = Join-Path (Join-Path $hSig2 'staging') 'greenhouse_acme_1'; $null = New-Item -ItemType Directory -Force -Path $dSig2; [IO.File]::WriteAllText((Join-Path $dSig2 'resume.md'), 'x')
+Check '#12: the staging signature finds the underscore folder for a colon job id' { [bool](Get-LaneStagingSignature $hSig2 'greenhouse:acme:1') } 'True'
+# ---- #12: applied=1 needs a real ledger transition to a door-only outcome, not a boasting tail
+$h = New-LaneHome 'tailor'; Set-Backend $h "backend=free`n"; $c = [Collections.Generic.List[object]]::new(); $row = @{ v = 'scored' }
+$ledgerApply = { param([string[]]$a) switch ($a[0]) {
+  'get-job' { '{"id":"j1","status":"' + $row.v + '","score":80}' }
+  'list-jobs' { '[{"id":"j1","status":"' + $row.v + '","score":80,"title":"Platform Engineer","company":"ExampleCo","url":"https://example.com/jobs/j1","site":"example.com","hold":0,"first_seen":"2026-12-01T00:00:00Z"}]' }
+  'stats' { '{"jobs":{"discovered":1}}' }
+  'events' { '[]' }
+  default { '{}' }
+} }.GetNewClosure()
+$doorSent = { param($x) $row.v = 'submitted'; New-SessionResult -Exit 0 -Cause 'ok' -Final "HANDOVER x`ndone: submitted through the door" -Turns 3 -Backend $x.Backend }.GetNewClosure()
+$r = Start-Lane 'tailor' $h (New-Deps $c $ledgerApply -More @{ PoolFile = $localPool; RunSession = $doorSent })
+$lineApply = (Get-RunLines $h)[-1]
+Check '#12: applied=1 is logged only when the ledger row reached a door outcome during the run' { "$($r.Status)/$($r.Cause)/$($lineApply -match 'applied=1')/$($lineApply -notmatch 'applied=0')" } 'ran/ok/True/True'
 $h = New-LaneHome 'discover'; $lg = [Collections.Generic.List[string]]::new(); $c = [Collections.Generic.List[object]]::new()
 $null = Start-Lane 'discover' $h (New-Deps $c (New-FakeLedger @((Job 'j1' 'discovered' 80)) $lg))
 Check 'F16: a lane that pulls nothing claims and releases nothing' { @($lg | Where-Object { $_ -match '^(claim|release) ' }).Count } '0'

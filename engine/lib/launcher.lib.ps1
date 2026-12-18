@@ -294,6 +294,39 @@ function Get-LaneJobSignature([scriptblock]$Ledger, [string]$JobId) {
   (@('status', 'score', 'hold', 'form_hash', 'verifier_hash', 'evaluation', 'stage', 'not_before') | ForEach-Object { $p = $j.PSObject.Properties[$_]; if ($p) { "$($p.Value)" } else { '' } }) -join '|'
 }
 
+# #12: what a lane leaves under staging/<job id>/. '' when neither folder exists (a known-empty state), a signature when one does,
+# $null when the tree cannot be read (unknown: never draw a verdict from it). An existing folder is already evidence, a colon in a job id
+# becomes '_' on Windows, and a staging delta is proof of work even when the ledger row is untouched.
+function Get-LaneStagingSignature([string]$HomeDir, [string]$JobId) {
+  if (-not $JobId) { return '' }
+  try {
+    $base = Join-Path $HomeDir 'staging'
+    $parts = [Collections.Generic.List[string]]::new()
+    foreach ($d in @((Join-Path $base $JobId), (Join-Path $base ($JobId -replace ':', '_')))) {
+      if (Test-Path -LiteralPath $d -PathType Container) {
+        $parts.Add((Split-Path -Leaf $d))
+        foreach ($f in @(Get-ChildItem -LiteralPath $d -File -Recurse | Sort-Object FullName)) {
+          $parts.Add("$($f.FullName.Substring($d.Length)):$($f.Length):$($f.LastWriteTimeUtc.Ticks)")
+        }
+      }
+    }
+    if (-not $parts.Count) { return '' }
+    ($parts | Sort-Object) -join '|'
+  } catch { return $null }
+}
+
+# #12: applications are counted from the ledger row after the session, never from the model's handover tail.
+# A lane cannot claim a job already in a done/blocking state, so a row in a door-only outcome means this run applied it. An unreadable row counts 0.
+function Get-LaneAppliedCount([scriptblock]$Ledger, [string]$JobId) {
+  if (-not $JobId) { return 0 }
+  try { $j = Invoke-QueueLedger $Ledger @('get-job', $JobId) } catch { return 0 }
+  if ($null -eq $j) { return 0 }
+  $st = $j.PSObject.Properties['status']
+  if (-not $st) { return 0 }
+  if ([string]$st.Value -in @('submitted', 'confirmed', 'replied')) { return 1 }
+  return 0
+}
+
 # The world a lane works from, as the parts Get-WorkFingerprint hashes (same parts as engine/tick.ps1, so both agree). $null when the ledger cannot be read.
 function Get-LaunchWorldParts([scriptblock]$Ledger, [string]$HomeDir) {
   try {
@@ -402,6 +435,8 @@ function Invoke-LaneLaunch {
 
   $ctx = @{ Blocked = $null; V = [Collections.Generic.List[object]]::new(); BriefId = '-'; Sha = '-'; Prompt = ''; Backend = ''; Extra = ''; Info = [Collections.Generic.List[string]]::new() }
   $jobBefore = ''      # #12: the pulled job's row signature before the session; '' when unreadable (then no verdict is drawn)
+  $stagingBefore = ''  # #12: the lane's staging tree for the claimed job before the session; '' for a known-empty staging
+  $appliedBefore = 0   # #12: ledger-backed application state before the session (never the model's tail claim)
   $claimedJobId = ''   # F16: set once the pulled job is claimed under this run id; the finally block releases it after ANY outcome
   function Guard([string]$Name, [bool]$Pass, [string]$Status = '', [string]$Cause = '', [string]$Detail = '', [int]$Exit = 0) {
     $ctx.V.Add([pscustomobject]@{ Guard = $Name; Pass = $Pass; Status = $Status; Cause = $Cause; Detail = $Detail })
@@ -560,7 +595,12 @@ function Invoke-LaneLaunch {
     if ($pull -and $pull.Selected) {
       $cl = Invoke-PullClaim -JobId $pull.Selected.Id -Lane $Lane -RunId $runId -Ledger $ledger
       Guard 'claim' $cl.Claimed 'ran-idle' 'claim-refused' $cl.Error
-      if ($cl.Claimed) { $claimedJobId = [string]$pull.Selected.Id; $jobBefore = Get-LaneJobSignature $ledger $claimedJobId }
+      if ($cl.Claimed) {
+        $claimedJobId = [string]$pull.Selected.Id
+        $jobBefore = Get-LaneJobSignature $ledger $claimedJobId
+        $stagingBefore = Get-LaneStagingSignature $HomeDir $claimedJobId
+        $appliedBefore = Get-LaneAppliedCount $ledger $claimedJobId
+      }
       if (Stopped) { return (Finish) }
     }
 
@@ -598,8 +638,12 @@ function Invoke-LaneLaunch {
     $secs = $sw.Elapsed.TotalSeconds
     $fbExtra = if ($fb) { " fallback-from=$($fb.From)" } else { '' }
     $fbCause = if ($fb -and $r.Cause -eq 'ok') { "fallback-from-$($fb.From)" } else { [string]$r.Cause }
-    # #12: exit 0 is not proof of work. A lane that pulled a job and left its ledger row untouched did nothing, whatever its handover tail says (small local models describe tool calls as text).
-    if ($r.Exit -eq 0 -and ($fbCause -eq 'ok' -or $fbCause -like 'fallback-from-*') -and $jobBefore -and $jobBefore -eq (Get-LaneJobSignature $ledger $claimedJobId)) { $fbCause = 'no-progress' }
+    # #12: exit 0 is not proof of work. A lane that pulled a job and left BOTH its ledger row and its staging tree
+    # untouched did nothing, whatever its handover tail says (small local models describe tool calls as text).
+    # An unreadable row or staging tree before/after the run never draws the verdict: fail open, never accuse a lane we cannot read.
+    $jobAfter = if ($claimedJobId) { Get-LaneJobSignature $ledger $claimedJobId } else { '' }
+    $stagingAfter = if ($claimedJobId) { Get-LaneStagingSignature $HomeDir $claimedJobId } else { '' }
+    if ($r.Exit -eq 0 -and ($fbCause -eq 'ok' -or $fbCause -like 'fallback-from-*') -and $jobBefore -and $jobAfter -and $null -ne $stagingBefore -and $null -ne $stagingAfter -and $jobBefore -eq $jobAfter -and $stagingBefore -eq $stagingAfter) { $fbCause = 'no-progress' }
 
     if ($r.CannotStart) {   # the adapter or binary could not start: a logged skip, not a run; put the tick state back as it was
       if ($prev.Exists) { Write-TickState $stateDir $Lane $prev.Fingerprint $prev.Outcome $prev.BackoffLevel } else { Remove-Item -LiteralPath (Get-TickStatePath $stateDir $Lane) -Force -ErrorAction SilentlyContinue }
@@ -612,7 +656,11 @@ function Invoke-LaneLaunch {
 
     $status = if ($r.Exit -eq 0) { 'ran' } else { 'failed' }
     $usd = ([math]::Round([double]$r.Usd, 2)).ToString([Globalization.CultureInfo]::InvariantCulture)
-    $extra = " turns=$([int]$r.Turns) usd_equiv=$usd backend=$($r.Backend)$(if ($r.Model) { " model=$($r.Model)" }) disk_gb=$gb$fbExtra"
+    # #12: applied is a ledger delta, never the model's handover tail claim. A pseudo-session boasting applied: 1 in its tail
+    # but leaving the row alone now logs applied=0 beside cause=no-progress.
+    $appliedAfter = if ($claimedJobId) { Get-LaneAppliedCount $ledger $claimedJobId } else { 0 }
+    $applied = [math]::Max(0, $appliedAfter - $appliedBefore)
+    $extra = " turns=$([int]$r.Turns) usd_equiv=$usd backend=$($r.Backend)$(if ($r.Model) { " model=$($r.Model)" }) disk_gb=$gb applied=$applied$fbExtra"
     $line = Write-RunLine $runLog $Lane $status $ctx.BriefId $ctx.Sha $r.Exit $secs $fbCause $extra
 
     # tick state: an idle run stores the world as it was BEFORE (a change during the run must wake the next trigger); any other run stores the world AFTER
