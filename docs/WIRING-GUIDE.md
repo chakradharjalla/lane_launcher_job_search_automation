@@ -242,7 +242,7 @@ See `docs/ARCHITECTURE.md` for the loop, the three authorities and who may write
 | A dedicated email address | A new address used only for job applications (portals send verification links and confirmations here). Do not use your main inbox. |
 | A phone push channel | ntfy (free, self-hostable), a Telegram bot, or email-to-SMS, for "needs human" alerts. |
 | Ollama | Local models. **Required on the free backend for any lane that carries personal data** (section 4): without one those lanes refuse to start. Pull at least two, so `verify` can use a different model than `apply-run`. |
-| Required: AIHawk | https://github.com/feder-cr/Jobs_Applier_AI_Agent (MIT). Required apply engine (owner decision 2026-12-05); section 9. |
+| Fallback: AIHawk | https://github.com/feder-cr/Jobs_Applier_AI_Agent (MIT). Fallback filler in the tandem (#28, 2026-12-17; was the required engine from 2026-12-05); section 9. |
 
 **CHECKPOINT 1:** run and paste the output of `git --version`, `node --version`, `python --version`, `pwsh --version`, `opencode --version`, `npx @playwright/mcp@latest --help`, then `pwsh -NoProfile -File engine/preflight.ps1` and `pwsh -NoProfile -File run-all-tests.ps1`. The last line of the test run must say every file passed. Fix any FAIL first.
 
@@ -402,11 +402,11 @@ Local models: install Ollama (https://ollama.com), pull at least two tool-callin
 - Playwright MCP also runs its own persistent profile by default, which is the cleanest unattended mode. One browser instance per profile at a time (F6).
 - Chrome 136 and later ignores `--remote-debugging-port` on the **default** profile. You must pass a separate `--user-data-dir` (F10).
 - `--allowed-origins` is not a security boundary (F8). Do not rely on it as the fence.
-- Simplify Copilot is a Chrome extension (also Firefox) that autofills applications on sites including Workday, Lever and Greenhouse, from your Simplify profile. **It is manual-only here.** Its terms on automated or agent-driven use were never read by this project, and no documented API exists for triggering its autofill programmatically, so the engine never calls it and no lane lists it as a source. Install it if you like using it by hand in your own browser (it can autofill a form you then submit yourself), but do not install it into the `jobpilot` profile and do not expect the engine to drive it. The engine fills forms from `answers.yaml` through Playwright instead (section 5.2, strategy b).
+- Simplify Copilot is a Chrome extension (also Firefox) that autofills applications on sites including Workday, Lever and Greenhouse, from your Simplify profile. **Update 2026-12-17 (owner decision on #28, 2026-12-17): Simplify is step 1 of the tandem fill, as an approved pilot.** The owner approved driving it through Playwright/CDP with a human reviewing and pressing Submit, and a stop-and-hand-back on any CAPTCHA, terms or payment dialog. Simplify's terms (https://simplify.jobs/terms, read 2026-12-13, not legal advice) restrict automated access it has not authorised; the owner accepted that risk for this pilot, and an importer decides for themselves. No documented API exists, so the driver loads the extension and reads its fill back from the page. **The driver is not built yet** (a 10-form dry run comes first). Two setups are open: Playwright loads an extension only in its bundled Chromium with a persistent context, which differs from the CDP attach to the `jobpilot` Chrome used today; the driver slice picks one and records why. Until it is built, use Simplify by hand and submit yourself; the engine fills from `answers.yaml` through Playwright (section 5.2, strategy b).
 
 ### 5.2 Recommended setup (unattended)
 
-1. Create a Chrome profile named `jobpilot`. Sign into **only** the job-search email there. Never your daily accounts. Do not install Simplify in this profile; it is manual-only and the engine does not use it.
+1. Create a Chrome profile named `jobpilot`. Sign into **only** the job-search email there. Never your daily accounts. Do not install Simplify in this profile until the Simplify driver slice of #28 says which profile it uses.
 2. Complete your profile: résumé, `answers.yaml`. Nothing else is needed in the browser profile.
 3. Start that profile with remote debugging on a fixed local port, with its own data directory:
 
@@ -437,10 +437,10 @@ Local models: install Ollama (https://ollama.com), pull at least two tool-callin
    The pinned browser package is `@playwright/mcp@0.0.86`. The five servers are in `engine/tools/`; the vault one is a placeholder that serves no tools, and the mailbox one serves its six read-only tools only when `<home>/state/mailbox.json` exists (otherwise it too serves none), and `review` gets no engine server. The tool tables are in `docs/TOOLS.md`.
 
    Tool names have the form `<server>_<tool>`, and wildcards such as `browser_*` work (`docs/FACTS.md` B11). Per-agent permission rules exist (B9). Combining them to restrict one lane to named servers is inferred, never exercised (B12, PARTIAL). **[VERIFY]** Per-lane server scoping, then prove it with the fence proof (section 12).
-5. How forms are filled (Simplify is manual-only and not part of this; it is never an automated source):
+5. How forms are filled today (the tandem order from #28 is Simplify, read-back, answer-bank gaps, deterministic adapter, AIHawk fallback; the Simplify driver is not built yet):
    a. **Agent-fill (the engine's way):** the agent fills fields itself from `answers.yaml` through Playwright, and the validator reads every field back. This is the supported path and the only one a lane uses.
    b. **Scripted ATS handlers** (recommended next for the top three platforms, **NOT BUILT**): small deterministic Playwright scripts for Greenhouse, Lever and Ashby forms, where field names are stable, with the model only answering unfamiliar custom questions. These need less model skill than free-form browsing.
-   c. **By hand with Simplify (optional, manual):** if you happen to use Simplify in your normal browser, you may autofill and submit a form yourself. The engine does not do this and no lane lists Simplify.
+   c. **Simplify:** by hand today (autofill and submit yourself). The approved pilot (#28) adds a driven fill with a read-back check; it is not built yet.
 
 The browser agent (`agents/browser.md`) visits only hosts listed in `state/browser-allowlist.txt`. Create that file yourself.
 
@@ -561,11 +561,13 @@ Prompt injection: job postings and company pages are untrusted text. A posting t
 
 **CHECKPOINT 6:** with no `state/submitter.txt` (or with the careful example gates copied over `queue/gates.json`, which has `autoSubmit.enabled` false), validate a test form snapshot and run the door on it. A snapshot is a JSON list of `{label, name, type, required, value, source[, answer_key]}`. For example, a field `{"label": "Email", "name": "email", "type": "email", "required": true, "value": "jane@example.com", "source": "answers", "answer_key": "contact.email"}` must give `"overall": "PASS"` and exit 0 with `python engine/tools/validator.py --snapshot form.json --answers answers.yaml --gates queue/gates.json`. Change the value to something not in your answers: the result is FAIL, exit 1. Clear a required value: `missing-required` or `needs-answer:<category>`. Then add a job to the ledger (`ledger.py add-job`, status `queued`, `form_hash` set to the hash the validator printed), run `ledger.py add-application <id>`, and record both passes with `ledger.py record-check <id> --kind validator --form-hash <hash> --result PASS` and the same with `--kind verifier`. Now `apply_door.py --job <id> --form-hash <hash> --dry-run` prints `WOULD REFUSE ... no-submitter-configured` (`autosubmit-disabled` with the careful gates), and without `--dry-run` it submits nothing (with the careful gates it also records the job `validated`). The full lane run (screenshot saved, ledger row `validated` from a real filled page) needs the launcher and browser pieces. Paste the outputs.
 
-## 9. AIHawk (required apply engine)
+## 9. AIHawk (fallback filler)
 
 AIHawk (https://github.com/feder-cr/Jobs_Applier_AI_Agent, MIT) searches, scores and fills ATS forms. Read its installer before running anything. Facts read from its docs: settings in `~/.aihawk/aihawk.yaml`; answers and site logins in `data/jobs.db` (an `answers`, an `accounts` and a `jobs` table), key in `data/secret.key`; `AIHAWK_DRY_RUN` fills a form and stops before sending (any non-empty value turns it on); it does not solve CAPTCHAs; macOS cannot submit.
 
-Decision (owner, 2026-12-05): **AIHawk is the required apply engine.** This overrules the 2026-12-04 recommendation in `docs/AIHAWK-FACTS.md` section 7 (skip it), which is kept there as the dated record. The facts still stand: no headless command (a terminal screen plus a visible browser and a person who confirms each send), one hard-wired model gateway, telemetry that cannot be disabled. Section 8 of that file adds what changes the picture: `Session` in `src/aihawk/session.py` is AIHawk's core with no screen in it, so a driver can run it without a terminal. Install it pinned to a commit (never `main`), run it with `AIHAWK_DRY_RUN` set, and let only the door unset it, after every gate passes and `state/submitter.txt` exists. The fence denies the `aihawk` tool server and any command that mentions `AIHAWK_DRY_RUN` to every lane, so only the door can reach it. The driver is `engine/aihawk_bridge/aihawk_submitter.py` (the door's submitter hook; `engine/aihawk_bridge/install.ps1` builds the pinned environment and prints the `state/submitter.txt` line). It is built and tested offline, including the real door running it as a subprocess; it has not run against a live form (issue #22). A Greenhouse posting that its board links from the company's own careers site is filled on Greenhouse's embed form (`greenhouse_submitter.form_url`), and the door's site check uses the same mapping. Driving AIHawk with free models goes through `engine/aihawk_bridge/opencode_shim.py`, an OpenAI-compatible server on loopback in front of free OpenCode models (their terms are the owner's to accept); on Windows it writes model output to files and kills the whole process tree on a timeout, because a timed-out launcher's child otherwise kept the pipe open and the call hung with the browser already open. The gateway account, credit and key are the owner's to set up. What AIHawk's model puts in the form is not the snapshot the validator checked, so the door's form-hash gate pins the validated record, not what AIHawk will type; the receipt and AIHawk's own proof screenshot are the evidence afterwards.
+**Superseded 2026-12-17 (#28): AIHawk is now the fallback**, used only for fields that Simplify, the read-back, the answer bank and the deterministic adapters leave empty, on the OrcaRouter/DeepSeek route ($5 test approved: 20 dry runs plus 5 owner-approved), with one batched call for unknown fields and a 50K-token kill switch per application. Do not route it through `claude -p`: one 18-field form took about 6 M input tokens (#25). Kill criterion: dropped above 25 cents per application. The 2026-12-05 text below stays as the dated record and still describes the bridge.
+
+Decision (owner, 2026-12-05, superseded above): **AIHawk is the required apply engine.** This overrules the 2026-12-04 recommendation in `docs/AIHAWK-FACTS.md` section 7 (skip it), which is kept there as the dated record. The facts still stand: no headless command (a terminal screen plus a visible browser and a person who confirms each send), one hard-wired model gateway, telemetry that cannot be disabled. Section 8 of that file adds what changes the picture: `Session` in `src/aihawk/session.py` is AIHawk's core with no screen in it, so a driver can run it without a terminal. Install it pinned to a commit (never `main`), run it with `AIHAWK_DRY_RUN` set, and let only the door unset it, after every gate passes and `state/submitter.txt` exists. The fence denies the `aihawk` tool server and any command that mentions `AIHAWK_DRY_RUN` to every lane, so only the door can reach it. The driver is `engine/aihawk_bridge/aihawk_submitter.py` (the door's submitter hook; `engine/aihawk_bridge/install.ps1` builds the pinned environment and prints the `state/submitter.txt` line). It is built and tested offline, including the real door running it as a subprocess; it has not run against a live form (issue #22). A Greenhouse posting that its board links from the company's own careers site is filled on Greenhouse's embed form (`greenhouse_submitter.form_url`), and the door's site check uses the same mapping. Driving AIHawk with free models goes through `engine/aihawk_bridge/opencode_shim.py`, an OpenAI-compatible server on loopback in front of free OpenCode models (their terms are the owner's to accept); on Windows it writes model output to files and kills the whole process tree on a timeout, because a timed-out launcher's child otherwise kept the pipe open and the call hung with the browser already open. The gateway account, credit and key are the owner's to set up. What AIHawk's model puts in the form is not the snapshot the validator checked, so the door's form-hash gate pins the validated record, not what AIHawk will type; the receipt and AIHawk's own proof screenshot are the evidence afterwards.
 
 ## 10. Running while you are away
 
@@ -669,7 +671,7 @@ Every other test file, what it covers and how to run one at a time on a small ma
 
 1. Prerequisites: `pwsh -NoProfile -File setup.ps1 -Check` (or `bash setup.sh --check`) reads the machine and changes nothing (**IN MOTION**), then `engine/preflight.ps1` (CP1); private data home, `ledger.py init`, `answers.yaml` (CP2).
 2. Model pool (free ids and at least two local models), backend file, an optional terms note (CP3).
-3. `jobpilot` Chrome profile, Playwright MCP attach (CP4). Simplify is not part of setup (manual-only).
+3. `jobpilot` Chrome profile, Playwright MCP attach (CP4). Simplify is not part of setup until its driver slice (#28) lands.
 4. Vault: the shipped server is a placeholder (nothing to test); only if you plug in your own, a test account on a throwaway site (CP5). Mailbox: built and read-only; configure `<home>/state/mailbox.json` and prove live IMAP with CHECKPOINT 5M (a real reply detected, still unread in the provider, never a code or link returned).
 5. Ledger and profile tool servers are built (`tests/mcp-wiring.test.ps1` starts them). Notifier: NOT BUILT; send a test push once you have one.
 6. Launcher dry run (`engine/launch-lane.ps1 -Lane discover -DryRun`), then one watched `discover` run.
@@ -682,7 +684,7 @@ Every other test file, what it covers and how to run one at a time on a small ma
 
 | Symptom | Fix |
 |---|---|
-| Agent cannot fill a field | Use strategy a (agent-fill) or b (scripted handler) in section 5.2; Simplify is manual-only and not a fallback |
+| Agent cannot fill a field | Use strategy a (agent-fill) or b (scripted handler) in section 5.2; Simplify is the first filler only once its driver (#28) is built; until then it is manual |
 | Browser tool errors "cannot connect" | The Chrome `jobpilot` profile is not running or not listening on 9222 |
 | Free model loops or stalls in a form | Lower the step budget, use a scripted handler for that ATS (when built), add the model to cooldown |
 | Verification email not found | Check the alias and the spam folder in the job mailbox, wait longer; otherwise `needs-human` |
@@ -699,12 +701,12 @@ Rollback: create `engine-off.txt`, disable scheduled tasks, close the `jobpilot`
 
 ## 15. Not verified
 
-- Simplify is manual-only: its terms on automated use were never read, so the engine never drives it and no lane lists it. See section 5.
+- Simplify: approved as a pilot (owner decision on #28, 2026-12-17), driver not built, terms risk accepted by the owner and not resolved. See section 5.
 - Whether per-lane MCP scoping works end to end in your OpenCode version (`docs/FACTS.md` B12). The config shape itself is checked (B3, B19b).
 - Current free OpenCode models, their data terms, and the tool-calling quality of each for browser work.
 - Whether a local model is good enough at tool-calling for browser work (D9).
 - Public job-listing endpoints per ATS vendor and their terms. The `ats-discover` job reads three of them; its field names were written from recollection and never run against a live endpoint (Part S).
-- AIHawk: see `docs/AIHAWK-FACTS.md`. It is the required apply engine (owner decision 2026-12-05; section 9).
+- AIHawk: see `docs/AIHAWK-FACTS.md`. It is the fallback filler (#28, 2026-12-17; section 9).
 - Everything in Part S: the v4 items that need a live model, a live site or a real machine.
 - Whether each target portal's terms allow automated account creation.
 - Fence proof results on your machine.
@@ -1008,7 +1010,7 @@ All of these are candidates, not an install list: the cap is 8 to 10 active in t
 | # | Tool | Why for this engine |
 |---|---|---|
 | 1 | **Playwright MCP** (Microsoft, official) | The browser plane (section 5). Works from accessibility snapshots, which suits weaker models. Verified docs for `--extension` and `--cdp-endpoint`. |
-| 2 | **Agent Browser** (Vercel) | A terminal-first alternative described as a fast Rust headless CLI. Headless: **[VERIFY]** whether it can reuse a persistent headed profile. (Simplify is manual-only, so extension support no longer matters here.) |
+| 2 | **Agent Browser** (Vercel) | A terminal-first alternative described as a fast Rust headless CLI. Headless: **[VERIFY]** whether it can reuse a persistent headed profile. (Extension support matters again for the Simplify pilot, #28.) |
 | 3 | **Playwright CLI skill** | Automates real browser interactions from the terminal. Skill format support in OpenCode is verified (`docs/FACTS.md` B18). |
 | 4 | **Context7** | Current docs for Playwright and OpenCode; fixes stale training data. Works anonymously; a key raises limits; never commit the key. |
 | 5 | **SkillMatch MCP** | Job-fit analysis from your résumé and GitHub, plus a **local SQLite** application tracker. Written for Claude; **[VERIFY]** with OpenCode. Read its `server.py` before use. |
@@ -1087,7 +1089,7 @@ report on failure; do not skip ahead.
   snapshot-only decisions, per-lane tool scoping (C3). Take the baseline numbers.
 7 VALIDATOR + VERIFIER + DOOR with no state/submitter.txt. Run run-all-tests.ps1 (T1-T17 have
   tests; T18 does not). Run the fence proof (CP8).
-8 AIHAWK: required; pinned install, dry run first (see docs/AIHAWK-FACTS.md section 8).
+8 AIHAWK: fallback only (#28); pinned install, dry run first (see docs/AIHAWK-FACTS.md section 8).
 9 HOST: power, user, two planes, watchdog, kill-switch script, phone queue (D2).
 10 SCHEDULERS: register all tasks (disabled unless the owner wants -Enable); if you enable one, enable `discover` first and watch a run.
 11 MCP/SKILLS: install at most the H2 items you need, per H4, scoped per lane.
@@ -1117,7 +1119,7 @@ graph or memory tool.
 
 - [ ] Preflight versions, `JOBPILOT_HOME` outside git, events table, baseline plan
 - [ ] Models: `models.txt` with at least two local models, status OK, kill switch and tripwire proven
-- [ ] Browser plane: dedicated profile, debug port local only, Playwright MCP attached, login probe works; Simplify NOT installed (manual-only)
+- [ ] Browser plane: dedicated profile, debug port local only, Playwright MCP attached, login probe works; Simplify installed only as the #28 driver slice says
 - [ ] Vault (only if you plugged one in): new account on a throwaway site; password absent from every transcript and log
 - [ ] Mailbox (only if you plugged one in): verification link handled without the model seeing the code
 - [ ] Ledger and digest: a full dry-run application recorded with screenshot and field sources
@@ -1174,7 +1176,7 @@ The same checklist and rollback on one page: `docs/FIRST-WEEK.md`.
 | Playwright MCP, Playwright | $0 | One process per profile; a headed browser needs a logged-in session |
 | Tailscale Personal | $0 | 3 versus 6 users in different sources, 100 devices; verify |
 | OpenSSH Server, NSSM, WinRM | $0 | OpenSSH works on Windows Home |
-| AIHawk | MIT; a gateway credit of about $5, "a few cents" per application | Required (section 9); the owner pays for the gateway |
+| AIHawk | MIT; a gateway credit of about $5, "a few cents" per application | Fallback only (section 9, #28); the owner pays for the gateway; dropped above 25 cents per application |
 | Hosted heartbeats | Free tier reported (10 heartbeats) | Commercial-use terms: verify |
 | gitleaks, Grype, npm audit, Dependabot | $0 | |
 | Claude Code | Subscription | Optional; not required by this guide |
@@ -1187,7 +1189,7 @@ Hosted auto-apply services; cloud browsers holding your logins; stealth browsers
 
 # PART K. Consolidated "not verified" list
 
-- Simplify: manual-only. Terms on automated use were never read, so the engine never drives it (section 5).
+- Simplify: approved pilot, driver not built (section 5, #28).
 - OpenCode: per-agent MCP scoping end to end (`docs/FACTS.md` B12, PARTIAL); whether the installed binary loads the old config shape (B6); a hook that rewrites a bash command (B22); the `compaction` fields (B20); the `--format json` event schema (C4); whether the extension needs a manual connect click per session. Answered in `docs/FACTS.md`: the MCP config shape (B3, B4), the rules-file name `AGENTS.md` (B17), skills (B18), the usage command `opencode stats` (C5), session resume (C6), the local-provider shape (D5).
 - Headroom, RTK, Serena, Graphify, Context7, OpenMemory behavior under OpenCode.
 - Free OpenCode models: the current list, data terms per id, tool-calling quality, prompt caching.

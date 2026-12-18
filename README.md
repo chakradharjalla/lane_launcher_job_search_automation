@@ -2,13 +2,13 @@
 
 Job Pilot looks for jobs, scores them against what you want, rewrites your resume truthfully for each good match, fills in the application form, double-checks the filled form, follows up on replies, prepares you for interviews (`interview-prep`), and keeps a tidy list of everything it did. It is built to run while you are away from your computer.
 
-**It sits on top of [AIHawk](https://github.com/feder-cr/Jobs_Applier_AI_Agent) (MIT), which is required.** AIHawk is the engine that opens an application form and fills it; Job Pilot is the layer around it that finds and scores jobs, tailors your resume, keeps the ledger and enforces the gates, so form filling is not rebuilt here. See [Step 9](#step-9-apply-with-aihawk-required) for what AIHawk needs from you.
+**Job Pilot is the layer, not the form filler.** It finds and scores jobs, tailors your résumé, keeps the ledger and enforces the gates. Forms are filled by existing tools in a **tandem, cheapest first**: Simplify fills what it can, a read-back check compares every field with your answer bank, deterministic adapters fill the gaps, and [AIHawk](https://github.com/feder-cr/Jobs_Applier_AI_Agent) (MIT) is only the **fallback** for what is left. You review and press Submit. See [Step 9](#step-9-apply-tandem-fill-you-press-submit) for what each part needs and what is built today.
 
-It is **careful by design**: it never invents anything about you, it never types a password, it stops and asks you (one item at a time, without blocking the rest) when it is not sure, and **nothing is ever submitted until you press go yourself** (see [Step 9](#step-9-apply-with-aihawk-required)). You can stop everything with one command at any time.
+It is **careful by design**: it never invents anything about you, it never types a password, it stops and asks you (one item at a time, without blocking the rest) when it is not sure, and **nothing is ever submitted until you press go yourself** (see [Step 9](#step-9-apply-tandem-fill-you-press-submit)). You can stop everything with one command at any time.
 
 > **Read [`RESPONSIBLE-USE.md`](RESPONSIBLE-USE.md) first.** Many job sites limit automated use in their terms of service. You are responsible for how you use this.
 
-**Time needed:** about 30 minutes for the first setup. **Cost:** free for everything except the apply step: AIHawk needs an OrcaRouter key and credit that only you can set up (Step 9).
+**Time needed:** about 30 minutes for the first setup. **Cost:** free for discovery, scoring, tailoring and the ledger. Applying aims at **5 cents or less per application** (or 20K model tokens), with a hard stop at 50K tokens per application. Only the AIHawk fallback costs money: an OrcaRouter key and credit that only you set up (Step 9). Never route AIHawk through a Claude plan by default: measured on 2026-12-06 it used about 6 million input tokens for one form ([#25](https://github.com/chakradharjalla/lane_launcher_job_search_automation/issues/25)).
 
 ---
 
@@ -39,10 +39,11 @@ You do **not** need to install everything by hand. The setup script checks your 
 | **Node.js 22 or newer** | Starts the browser tool | Filling forms | Windows: `winget install --id OpenJS.NodeJS.LTS --source winget`. Mac: `brew install node` |
 | **OpenCode** | Runs the free models | Free model pool | Install by hand from <https://opencode.ai/docs/> |
 | **Ollama** | Runs models **on your own computer**, so your personal data never leaves it | Lanes that touch your personal data | <https://ollama.com/download> |
-| **uv** and **Python 3.14** | Installs and runs AIHawk, pinned to one commit (see [Step 9](#step-9-apply-with-aihawk-required)) | Applying | <https://docs.astral.sh/uv/> |
-| **AIHawk** and an **OrcaRouter account with credit** | The engine that fills and sends application forms; it uses only its own model gateway | Applying | Step 9. The account, the credit and the key are yours to set up |
+| **Simplify Copilot** (Chrome extension) and a Simplify profile | First filler in the tandem: it autofills most ATS forms from your Simplify profile | Applying (step 1 of the tandem) | <https://simplify.jobs/>. Your account; see Step 9 for the terms note |
+| **uv** and **Python 3.14** | Installs and runs AIHawk, pinned to one commit (see [Step 9](#step-9-apply-tandem-fill-you-press-submit)) | Applying, fallback only | <https://docs.astral.sh/uv/> |
+| **AIHawk** and an **OrcaRouter account with credit** | **Fallback** filler for fields the earlier steps leave empty; it uses only its own model gateway | Applying, fallback only | Step 9. The account, the credit and the key are yours to set up |
 
-Discovery, scoring, tailoring and the ledger need no accounts, no API keys and no credit card. **Applying does:** AIHawk needs an OrcaRouter account, credit and API key (Step 9). Job Pilot's own Python needs **no extra packages** (it uses only what ships with Python).
+Discovery, scoring, tailoring and the ledger need no accounts, no API keys and no credit card. **Applying does:** a Simplify account for the first fill, and, for the fallback only, an OrcaRouter account, credit and API key (Step 9). Job Pilot's own Python needs **no extra packages** (it uses only what ships with Python).
 
 On a Mac without Homebrew, install it first from <https://brew.sh> (one line, shown on that page), or install each program from its own website.
 
@@ -182,15 +183,42 @@ Want to see the command without starting anything? Add `-PlanOnly`.
 
 Your computer must be **awake and signed in** at the scheduled times (the browser needs your session). On a laptop, plug it in and switch off sleep while it runs. Two scheduler jobs help here: `browser-up` (daily, opens the dedicated browser before the lanes) and `watchdog` (hourly, writes an alert to `~/.jobpilot/state/watchdog-alerts.md` if any lane or job has gone silent — check there first when something seems not to run; the watchdog itself cannot alert while the machine is off, so it can also ping a heartbeat URL you configure in `state/heartbeat-url.txt`).
 
-### Step 9. Apply with AIHawk (required)
+### Step 9. Apply: tandem fill, you press Submit
 
-[AIHawk](https://github.com/feder-cr/Jobs_Applier_AI_Agent) (MIT) is the engine that opens an application form and fills it. Job Pilot finds, scores, tailors and checks the job, and the **door** decides whether it may be sent; AIHawk does the form. Nothing is sent until you press go, and `state/submitter.txt` stays yours to create.
+Owner decision on [#28](https://github.com/chakradharjalla/lane_launcher_job_search_automation/issues/28#issuecomment-7829330554) (2026-12-17). Forms are filled **cheapest first**, and a person reviews and presses Submit on every application.
+
+| Step | What fills or checks | Model? | Built today? |
+|---|---|---|---|
+| 1 | **Simplify Copilot**, driven in the dedicated Chrome through Playwright/CDP | No (Simplify's own) | **No.** Approved pilot: a 10-form dry run comes first (#28) |
+| 2 | **Read-back validator:** reads every field back from the page and compares it with your answer bank (`engine/tools/validator.py`, `field_mapper.py`) | No | Partly: validator and mapper exist; the read-back after a Simplify fill is not built |
+| 3 | **Answer-bank gaps:** empty fields are filled only from `answers.yaml`. A field with no stored answer parks the job as `needs-human`; nothing is invented | No | Partly |
+| 4 | **Deterministic ATS adapter** for known forms (Greenhouse today: `engine/submitter/greenhouse_submitter.py`) | No | Greenhouse only, offline proof |
+| 5 | **AIHawk fallback** (OrcaRouter, DeepSeek route) for what steps 1 to 4 cannot do: one batched call for the unknown fields, schema labels, types and options only | Yes, cheap route | Bridge built offline ([#22](https://github.com/chakradharjalla/lane_launcher_job_search_automation/issues/22)); $5 test approved, not yet run |
+| 6 | **You review and press Submit.** Then the receipt, the ledger and (optional) the mailbox | No | Submitter: [#2](https://github.com/chakradharjalla/lane_launcher_job_search_automation/issues/2); mailbox: [#4](https://github.com/chakradharjalla/lane_launcher_job_search_automation/issues/4) |
+
+Until steps 1 and 2 are built, you can use Simplify **by hand** in your own browser and submit yourself; the ledger records the job only when you mark it applied with evidence.
+
+**Fences (these never bend):**
+
+- **Stop and hand back** on any CAPTCHA, terms or consent dialog, or payment dialog. The engine never clicks through one.
+- **No invented answers.** Sensitive facts (work authorisation, salary, demographics, address) come only from your answer bank. A model never guesses them.
+- **Applied means receipt.** A job is marked applied only on receipt evidence (the confirmation page or email), never because a model or a lane said so ([#12](https://github.com/chakradharjalla/lane_launcher_job_search_automation/issues/12)).
+- **Token kill switch:** 50K tokens per application stops the run. Only free-text answers may use a strong model; field mapping uses cheap or local models.
+- **The door** (`engine/door/apply_door.py`) is the only submit path. No lane gets click or key-press tools.
+
+**Targets and kill criteria** (epic [#28](https://github.com/chakradharjalla/lane_launcher_job_search_automation/issues/28)): at least 90% of fields correct, 0 invented sensitive answers, median at most 5 cents or 20K tokens per application, a receipt every time. Simplify is dropped if it is unstable on 3 forms; AIHawk is dropped above 25 cents per application.
+
+**About Simplify's terms.** Simplify's terms (<https://simplify.jobs/terms>, read 2026-12-13, not legal advice) restrict automated access that Simplify has not authorised. The project owner accepted that risk for a human-reviewed pilot. If you import this project, the decision to drive Simplify is **yours**; without it, use Simplify by hand or skip step 1. Read [`RESPONSIBLE-USE.md`](RESPONSIBLE-USE.md).
+
+#### The AIHawk fallback
 
 **What only you can do** (an agent cannot and must not):
 
-1. Make an OrcaRouter account, add credit (AIHawk's README suggests about $5) and set `ORCAROUTER_API_KEY` in your own environment. Never put it in this repo, an issue or a chat.
+1. Make an OrcaRouter account, add credit (about $5 is enough for a test) and set `ORCAROUTER_API_KEY` in your own environment. Never put it in this repo, an issue or a chat.
 2. Accept AIHawk's terms: its telemetry goes to PostHog and cannot be switched off (a dry run sends none), and the model gateway's terms have not been read here.
 3. Sign in to the dedicated browser, create `state/submitter.txt`, and watch the first live application.
+
+**Do not run AIHawk on a Claude plan by default.** It resends its whole history on every step: one 18-field Greenhouse form took 133 calls and about 6 million input tokens ([#25](https://github.com/chakradharjalla/lane_launcher_job_search_automation/issues/25)). The `opencode_shim.py` Claude and free-model routes are frozen (`docs/LAYER-RULES.md`, PR [#29](https://github.com/chakradharjalla/lane_launcher_job_search_automation/pull/29)); use the OrcaRouter key route.
 
 **Install it pinned** (needs Python 3.14 and `uv`). Pin a commit, never `main`: AIHawk's own launcher pulls the newest `main` on every start.
 
@@ -200,11 +228,11 @@ uvx --python 3.14 --from "aihawk @ https://github.com/feder-cr/Jobs_Applier_AI_A
 
 Run on 2026-12-05 it printed `aihawk, version 1.0.0`. The first start downloads a few hundred MB.
 
-To install it once into its own environment for the door to call, run `pwsh -NoProfile -File engine/aihawk_bridge/install.ps1`: it pins the same commit and prints the line for `state/submitter.txt` (it never creates that file). Do not use `uv run` in `submitter.txt`: on this Windows machine `uv` sometimes failed to start (`Failed to update Windows PE resources`), and the door gives a submitter one attempt.
+To install it once into its own environment for the door to call, run `pwsh -NoProfile -File engine/aihawk_bridge/install.ps1`: it pins the same commit and prints the line for `state/submitter.txt` (it never creates that file). Do not use `uv run` in `submitter.txt`: on Windows `uv` sometimes failed to start (`Failed to update Windows PE resources`), and the door gives a submitter one attempt.
 
 **Dry run first.** Set `AIHAWK_DRY_RUN=1` (any non-empty value turns it on, including `0`). AIHawk then fills the form, names the send control, records the job as blocked with a screenshot, and sends nothing. Do not set `AIHAWK_TRACE`: it records what you typed. A dry run writes that trace anyway (`data/trace.log` in `~/.aihawk`, outside git, passwords left out), so treat it as private.
 
-**Status, honestly.** The bridge is built and tested offline ([issue #22](https://github.com/chakradharjalla/lane_launcher_job_search_automation/issues/22)): the real door ran it, as a subprocess, with the real pinned AIHawk, and it stopped at AIHawk's own check for the missing gateway key, so the door parked the job as needs-human. **It has not run against a live form**; that needs your gateway key. Until you have done the owner steps above you can still run `aihawk` by hand and choose each job yourself. The submitter in `engine/submitter/` stays in place until issue #22 decides its future. Either way the **door** applies every check first: daily caps, an excluded-companies list, the kill switches, "the form is the same one that was checked", and "this job was not already submitted".
+**Status, honestly.** The bridge is built and tested offline ([#22](https://github.com/chakradharjalla/lane_launcher_job_search_automation/issues/22)): the real door ran it as a subprocess with the real pinned AIHawk, and it stopped at AIHawk's own check for the missing gateway key, so the door parked the job as needs-human. **No part of the tandem has submitted a live application yet.** Either way the **door** applies every check first: daily caps, an excluded-companies list, the kill switches, "the form is the same one that was checked", and "this job was not already submitted".
 
 With no `state/submitter.txt`, the submit command and the submit runner both refuse in plain words: nothing can press Submit, so a person must.
 
@@ -288,7 +316,7 @@ A scheduler wakes a small, tightly fenced assistant (a "lane") at set times. Eac
 
 Other jobs run on timers with **no model**: `ats-discover` (reads the public job boards you listed, five times a day), `ghost-sweep` (daily: an application with no reply for 21 days is closed as ghosted), `weekly-analytics` (Mondays: a plain-text report of your funnel in `~/.jobpilot/logs/`), `browser-up` (daily: opens the dedicated browser before the lanes), `mail-scan` (daily, only if you set up the mailbox below: reads new mail and records which reply belongs to which job, so a replied job is never mistaken for a ghost) and `watchdog` (hourly: alerts you in `state/watchdog-alerts.md` when a lane or job has gone silent).
 
-**AIHawk is the apply engine.** The lanes never open a form: the `apply-run` lane prepares what goes into it, and the fence already denies AIHawk to every lane. The design is that only the door hands a job to AIHawk, with `AIHAWK_DRY_RUN` set unless every gate passes (to be built, issue #22).
+**Forms are filled in a tandem, cheapest first** (Step 9): Simplify, a read-back check, answer-bank gaps, a deterministic adapter, and AIHawk only as the fallback. The lanes never open a form: the `apply-run` lane prepares what goes into it, and the fence denies AIHawk to every lane, so only the door can hand a job to a filler, with dry run on unless every gate passes.
 
 **The mailbox is optional and read-only.** If you create a separate job-search email account and put its IMAP details in `~/.jobpilot/state/mailbox.json` (see [`docs/TOOLS.md`](docs/TOOLS.md)), the follow-up lane can read verification emails and employer replies through a read-only mailbox tool. It can never send, reply, move or delete mail, it never marks messages as read, and it never shows a verification code or link to a model — that step still parks the job for you by hand. With no mailbox file, everything works as before: the follow-up lane simply cannot see replies, and jobs that need a code park as `needs-human`.
 

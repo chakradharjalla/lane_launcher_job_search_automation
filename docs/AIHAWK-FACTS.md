@@ -140,6 +140,8 @@ Not settled here: the gateway's terms (4.7), whether the TUI can be driven by Te
 
 ## 8. Update 2026-12-05: owner decision and the screenless core
 
+**Superseded in part on 2026-12-17 (#28):** AIHawk is now the **fallback** filler, after Simplify, the read-back validator, the answer bank and the deterministic adapters, on the OrcaRouter/DeepSeek route with a $5 test budget. The facts below still hold. Fact 8.27 (about 6 M input tokens per form on the Claude shim) is why the Claude route is not a default.
+
 The owner decided on 2026-12-05 that AIHawk is the required, primary apply engine. Facts read for that decision (`R=feder-cr/Jobs_Applier_AI_Agent`, branch `main`, head `2e7599c35bde81936ceb70ee4c2a1a18675d2006`, read in a local clone; nothing sent anywhere):
 
 | # | Claim | Command or file | Date | Result excerpt | Verdict |
