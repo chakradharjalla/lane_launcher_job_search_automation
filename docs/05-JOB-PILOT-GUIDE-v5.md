@@ -8,7 +8,7 @@ Repo: <https://github.com/chakradharjalla/lane_launcher_job_search_automation> (
 
 This guide replaces v1 to v4. **Part I (sections 0 to 17) is the path; Part II (sections A to K, after the divider) is the deep reference: every repository URL including AIHawk, every library and install step, the v4 governance material, and a full checkpoint script.** You do not need any of those. It was written by reading the finished repo (commit `a501001`) and checking each step against its files. Where a step is not built or not proven, this guide says so plainly. Deep reference lives in the repo itself: `README.md` (plain-language steps), `docs/WIRING-GUIDE.md` (the full technical guide), `docs/FIRST-WEEK.md` (checklist and rollback), `docs/TOOLS.md`, `docs/FACTS.md`, `RESPONSIBLE-USE.md`.
 
-**Cost:** nothing for discovery, scoring, tailoring and the ledger: no Claude plan, no card, and everything default runs on free OpenCode models and models on your own computer. **AIHawk, the required apply engine, is the exception:** it needs an OrcaRouter key and credit that only you can set up (section 17).
+**Cost:** nothing for discovery, scoring, tailoring and the ledger: no Claude plan, no card, and everything default runs on free OpenCode models and models on your own computer. **The AIHawk fallback is the exception:** it needs an OrcaRouter key and credit that only you can set up (section 17). Since 2026-12-17 (#28) forms are filled in a tandem: Simplify, read-back, answer-bank gaps, deterministic adapters, then AIHawk only as the fallback; see `README.md` Step 9.
 
 ---
 
@@ -380,7 +380,9 @@ Start with CHECKPOINT 0.
 
 ---
 
-## 17. AIHawk is required: how it is used and accessed
+## 17. AIHawk (fallback since 2026-12-17): how it is used and accessed
+
+**Superseded 2026-12-17 (#28):** AIHawk is the fallback filler, not the primary engine. The tandem order, fences and kill criteria are in `README.md` Step 9 and `docs/WIRING-GUIDE.md` section 9. The text below is the dated record of the 2026-12-05 decision.
 
 **Decision (owner, 2026-12-05).** AIHawk (<https://github.com/feder-cr/Jobs_Applier_AI_Agent>, MIT) is the required, primary apply engine. Job Pilot is the layer around it: discovery with the location prefilter, scoring, tailoring, the ledger, the gates and fence, and the submit door. Form filling is not rebuilt. This overrules the 2026-12-04 "skip it" recommendation in `docs/AIHAWK-FACTS.md`; sections 13, 16, A.2, F and the v4 text in Part III were changed to match. Tracking issue: #22.
 
