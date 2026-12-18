@@ -3,6 +3,10 @@
 Public repo. The wiring guide is `docs/WIRING-GUIDE.md`; edit `docs/` and `engine/` only, never a private
 `<home>`. Nothing here may carry a personal identifier or secret (`scripts/scan-identifiers.ps1` runs in CI).
 
+## Layer rules (read first; binding)
+
+Job Pilot is a layer on top of AIHawk, not a rebuild. Read `docs/LAYER-RULES.md` before adding any file. In short: fill order is Simplify, read-back, answer-bank gaps, deterministic adapter, AIHawk as fallback, then a human presses Submit (#28); the frozen features in that doc get no new work; no new lane, job, scheduler or reporting script until one real application has a receipt (#2); the door stays the only submit path; Simplify is a human-reviewed pilot per the owner's decision on #28, and stops on CAPTCHA, terms or payment dialogs.
+
 ## Token hygiene (always on, adapted from GradeMyPPO CLAUDE.md §15)
 
 Reducing token consumption directly reduces cost and context pressure. Follow these rules on every turn.
