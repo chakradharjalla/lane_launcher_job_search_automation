@@ -6,12 +6,14 @@ Status: binding for every coding agent and contributor. Added 2026-12-17 from th
 
 Job Pilot is the control layer around form-filling tools: discover, score, tailor, ledger, gates, kill switches, the door, receipts. It does **not** rebuild a form-filling agent, a browser extension, or a model router.
 
-Fill order, cheapest first (epic #28):
+Fill order (owner decision on epic #28, comment 7829330554, 2026-12-17):
 
-1. Deterministic: `engine/tools/field_mapper.py`, the answer bank, `validator.py`, and the per-ATS adapters (Greenhouse submitter). No model.
-2. Simplify fill, subject to the founder gate in section 4.
-3. AIHawk (`feder-cr/Jobs_Applier_AI_Agent`, pinned) as the **fallback** for whatever steps 1 and 2 cannot do, through `engine/aihawk_bridge/`.
-4. A human reviews and presses Submit until the review proof in #2 exists.
+1. Simplify Copilot fills the form (pilot, dry run on 10 forms first: #32).
+2. Read-back: every field is read back and compared with the answer bank (#33).
+3. Answer-bank gaps: empty fields are filled by code through `engine/tools/field_mapper.py` and the answer bank, with one batched call for unmapped fields (#34).
+4. Deterministic ATS adapter where one exists (Greenhouse submitter), no model.
+5. AIHawk (`feder-cr/Jobs_Applier_AI_Agent`, pinned) as the **fallback** for whatever steps 1 to 4 cannot finish, through `engine/aihawk_bridge/` on the OrcaRouter key route (#35). No Claude shim by default.
+6. A human reviews and presses Submit. The engine never submits until the review proof in #2 exists.
 
 If a capability exists in AIHawk, Simplify or a maintained library, call it through a bridge. Do not write a second copy. New code belongs only in: the door, the ledger, gates and kill switches, the answer bank, validators and readback checks, deterministic adapters for forms the tools above handle badly, cost metering, and receipts.
 
@@ -42,7 +44,7 @@ No new lane, job, scheduler or reporting script may be added while this list is 
 
 Creating `state/submitter.txt` or any live submit; registering scheduled tasks for real; adopting a new tool, skill or library; adding API keys or CI secrets; spending money (the approved test budget is $5); creating accounts.
 
-**Simplify automation is a founder gate.** Simplify's terms (https://simplify.jobs/terms, read 2026-12-13, not legal advice) restrict access by scripts, headless browsers, browser extensions and agents unless Simplify authorizes it, and `docs/WIRING-GUIDE.md` section 5 currently treats Simplify as manual-only. No agent may install, load, script or drive Simplify until the owner records a decision on #28. Until then Simplify is a human click on the `needs-human` list.
+**Simplify automation is approved as a pilot** (owner decision, #28 comment 7829330554): a human reviews and presses Submit on every application; the run stops and hands back to the human (`needs-human`) on any CAPTCHA, terms or consent dialog, or payment dialog and never clicks through one; fields come only from schema labels, types and options; no invented answers. Recorded, not resolved: Simplify's terms (https://simplify.jobs/terms, read 2026-12-13, not legal advice) restrict automated access that Simplify has not authorized. The owner takes that risk knowingly; if Simplify objects or blocks the account, step 1 falls back to steps 3 to 5. Simplify is dropped if unstable on 3 forms. Anything beyond this pilot (unattended runs, auto-submit) is still a founder gate.
 
 ## 5. Before opening a PR
 
